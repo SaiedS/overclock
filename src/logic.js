@@ -1,0 +1,202 @@
+// ===== Logique métier (pure, testable) =====
+const L = (() => {
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  const D = s => new Date(s + 'T00:00:00Z');
+  const addDays = (s, n) => { const d = D(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  const dow = s => D(s).getUTCDay(); // 0 dimanche … 6 samedi
+  const todayISO = () => { const t = new Date(); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); };
+  const monthOf = s => s.slice(0, 7);
+  const addMonths = (m, n) => { let [y, mo] = m.split('-').map(Number); mo += n; while (mo > 12) { mo -= 12; y++; } while (mo < 1) { mo += 12; y--; } return y + '-' + pad(mo); };
+  // Langue d'affichage (voir src/i18n.js) : 'fr' par défaut, 'en' en option
+  const LANG = (typeof window !== 'undefined' && window.I18N && window.I18N.lang) || 'fr', EN = LANG === 'en';
+  const LOC = EN ? 'en-GB' : 'fr-FR';
+  const MOIS = EN ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] : ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const JOURS = EN ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] : ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const MOIS_C = EN ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const monthLabel = m => MOIS[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
+  const dayMonth = s => s.slice(8) + '/' + s.slice(5, 7);
+  const weekStart = s => addDays(s, -((dow(s) + 6) % 7));
+
+  // Jours fériés France métropolitaine
+  const ferCache = {};
+  function easter(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
+      h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+      mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+    return y + '-' + pad(mo) + '-' + pad(da);
+  }
+  function feries(y) {
+    if (ferCache[y]) return ferCache[y];
+    const e = easter(y), m = {};
+    const n = EN ? ["New Year's Day", 'Easter Monday', 'Labour Day', 'Victory in Europe Day', 'Ascension Day', 'Whit Monday', 'Bastille Day', 'Assumption Day', "All Saints' Day", 'Armistice Day', 'Christmas Day']
+      : ["Jour de l'an", 'Lundi de Pâques', 'Fête du travail', 'Victoire 1945', 'Ascension', 'Lundi de Pentecôte', 'Fête nationale', 'Assomption', 'Toussaint', 'Armistice', 'Noël'];
+    m[y + '-01-01'] = n[0]; m[addDays(e, 1)] = n[1]; m[y + '-05-01'] = n[2]; m[y + '-05-08'] = n[3];
+    m[addDays(e, 39)] = n[4]; m[addDays(e, 50)] = n[5]; m[y + '-07-14'] = n[6]; m[y + '-08-15'] = n[7];
+    m[y + '-11-01'] = n[8]; m[y + '-11-11'] = n[9]; m[y + '-12-25'] = n[10];
+    return ferCache[y] = m;
+  }
+  const ferie = s => feries(+s.slice(0, 4))[s] || null;
+
+  // Durées
+  const toMin = t => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+  function plageMin(p) { const a = toMin(p[0]), b = toMin(p[1]); if (a == null || b == null) return 0; let d = b - a; if (d < 0) d += 1440; return d; }
+  const plagesMin = ps => (ps || []).reduce((s, p) => s + plageMin(p), 0);
+  const fmtH = h => { const neg = h < 0; h = Math.abs(h); let hh = Math.floor(h + 1e-9), mm = Math.round((h - hh) * 60); if (mm === 60) { hh++; mm = 0; } return (neg ? '−' : '') + (mm ? hh + ' h ' + pad(mm) : hh + ' h'); };
+  const fmtMin = m => (m > 0 && m < 60) ? Math.round(m) + ' min' : fmtH(m / 60);
+  const fmtPlage = p => p[0] ? (p[0].replace(':', ' h ').replace(' h 00', ' h') + ' – ' + (p[1] ? p[1].replace(':', ' h ').replace(' h 00', ' h') : '?')) : '';
+  const fmtEur = v => { const r = Math.round(v * 100) / 100, o = { minimumFractionDigits: 2, maximumFractionDigits: 2 }; return EN ? (r < 0 ? '-€' : '€') + Math.abs(r).toLocaleString(LOC, o) : r.toLocaleString(LOC, o) + ' €'; };
+  const fmtJ = v => (Math.round(v * 100) / 100).toLocaleString(LOC) + (EN ? ' d' : ' j');
+
+  // Salaire
+  function salaireAt(cfg, s) {
+    const list = [...(cfg.salaires || [])].sort((a, b) => a.from < b.from ? -1 : 1);
+    let cur = list[0] ? list[0].brut : 0;
+    for (const x of list) if (x.from <= s) cur = x.brut;
+    return cur;
+  }
+  const taux = (cfg, s) => Math.round(salaireAt(cfg, s) / 12 / (cfg.heuresMois || 151.67) * 10000) / 10000;
+
+  // Majorations : par semaine civile (lun → dim), dans l'ordre chronologique, 8 premières h à 25 %, ensuite 50 %
+  function startKey(e) { const p = (e.plages || [])[0]; return e.date + 'T' + (p && p[0] ? p[0] : '99:99'); }
+  function majorations(entries, cfg) {
+    const seuil = (cfg.seuil25 ?? 8);
+    const list = entries.filter(e => !e.exclu).slice().sort((a, b) => startKey(a) < startKey(b) ? -1 : startKey(a) > startKey(b) ? 1 : (a.id < b.id ? -1 : 1));
+    const cum = {}, res = {};
+    for (const e of list) {
+      const w = weekStart(e.date), h = (e.duree || 0) / 60, c = cum[w] || 0;
+      const h25 = Math.max(0, Math.min(h, seuil - c)), h50 = h - h25;
+      cum[w] = c + h; res[e.id] = { h25, h50, week: w };
+    }
+    return { res, weekTotals: cum };
+  }
+
+  // Planning d'astreinte : pour chaque jour, le titulaire est la ligne qui le couvre avec la date de début la plus récente
+  function planningDays(planning) {
+    const rows = planning.slice().sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : (a.id < b.id ? -1 : 1));
+    const map = {};
+    for (const r of rows) { if (!r.from || !r.to) continue; for (let d = r.from; d <= r.to; d = addDays(d, 1)) map[d] = r.holder; }
+    return map;
+  }
+  const primeUnits = (s, cfg) => (dow(s) === 0 || dow(s) === 6 || ferie(s)) ? (cfg.primeMult ?? 2) : 1;
+  function primeByMonth(dayMap, cfg) {
+    const out = {}, days = {};
+    for (const [s, who] of Object.entries(dayMap)) {
+      if (who !== cfg.moi) continue;
+      const m = monthOf(s); out[m] = (out[m] || 0) + primeUnits(s, cfg) * (cfg.primeJour ?? 10); days[m] = (days[m] || 0) + 1;
+    }
+    return { prime: out, days };
+  }
+
+  // Congés
+  function dayValue(s, demi, cfg) {
+    const w = dow(s);
+    if (w === 0 || w === 6 || ferie(s)) return 0;
+    if (w === 5) return demi ? (cfg.demiVendredi ?? 1) : (cfg.vendredi ?? 2);
+    return demi ? 0.5 : 1;
+  }
+  function congeDays(c, cfg) { // [{date, val}]
+    const out = [];
+    if (!c.from) return out;
+    const to = c.to && c.to >= c.from ? c.to : c.from;
+    const demi = c.demi && c.from === to;
+    for (let d = c.from; d <= to; d = addDays(d, 1)) out.push({ date: d, val: dayValue(d, demi, cfg), raw: (dow(d) === 0 || dow(d) === 6 || ferie(d)) ? 0 : (demi ? 0.5 : 1) });
+    return out;
+  }
+  const periodOf = m => { const y = +m.slice(0, 4), mo = +m.slice(5); return mo >= 6 ? y : y - 1; }; // période juin(y) → mai(y+1)
+  const periodLabel = y => MOIS[5] + ' ' + y + ' → ' + MOIS[4] + ' ' + (y + 1);
+  function cpLedger(conges, cfg, asOfMonth, includeFuture) {
+    const per = {};
+    const P = y => per[y] || (per[y] = { acq: 0, pris: 0 });
+    const start = monthOf(cfg.entree || '2024-01-01');
+    for (let m = start; m <= asOfMonth; m = addMonths(m, 1)) P(periodOf(m)).acq += (cfg.cpMois ?? 2.5);
+    if (cfg.cpDepart) P(periodOf(start)).acq += +cfg.cpDepart;
+    const days = [];
+    const byMonth = {}, specialByMonth = {};
+    let avenir = 0;
+    for (const c of conges) for (const x of congeDays(c, cfg)) {
+      const m = monthOf(x.date);
+      if (m > asOfMonth && !includeFuture) continue;
+      if (c.kind === 'cp' && x.date > todayISO()) avenir += x.val;
+      if (c.kind === 'cp') { days.push(x); byMonth[m] = (byMonth[m] || 0) + x.val; }
+      else specialByMonth[m] = (specialByMonth[m] || 0) + x.raw;
+    }
+    days.sort((a, b) => a.date < b.date ? -1 : 1);
+    const keys = () => Object.keys(per).map(Number).sort((a, b) => a - b);
+    for (const x of days) {
+      let rest = x.val;
+      for (const k of keys()) { const p = per[k]; const free = p.acq - p.pris; if (free <= 0) continue; const t = Math.min(free, rest); p.pris += t; rest -= t; if (rest <= 1e-9) break; }
+      if (rest > 1e-9) { const k = Math.max(periodOf(monthOf(x.date)), ...keys()); P(k).pris += rest; }
+    }
+    for (const k in per) per[k].solde = per[k].acq - per[k].pris;
+    const total = Object.values(per).reduce((s, p) => s + p.solde, 0);
+    return { per, total, byMonth, specialByMonth, avenir };
+  }
+
+  // Récap d'un mois de paie
+  function monthRecap(m, data) {
+    const { entries, cfg } = data;
+    const maj = majorations(entries, cfg).res;
+    const list = entries.filter(e => e.paie === m && !e.exclu).sort((a, b) => startKey(a) < startKey(b) ? -1 : 1);
+    const weeks = {};
+    let h25 = 0, h50 = 0, hHS = 0, hAst = 0;
+    for (const e of list) {
+      const r = maj[e.id] || { h25: 0, h50: 0, week: weekStart(e.date) };
+      (weeks[r.week] = weeks[r.week] || { week: r.week, items: [], h25: 0, h50: 0 }).items.push(e);
+      weeks[r.week].h25 += r.h25; weeks[r.week].h50 += r.h50; h25 += r.h25; h50 += r.h50;
+      if (e.type === 'hs') hHS += e.duree / 60; else hAst += e.duree / 60;
+    }
+    const t = taux(cfg, m + '-01');
+    const eur25 = Math.round(t * 1.25 * 10000) / 10000, eur50 = Math.round(t * 1.5 * 10000) / 10000;
+    const montantHS = Math.round((h25 * eur25 + h50 * eur50) * 100) / 100;
+    return { m, list, weeks: Object.values(weeks).sort((a, b) => a.week < b.week ? -1 : 1), h25, h50, hHS, hAst, taux: t, eur25, eur50, montantHS, maj };
+  }
+
+  // Estimation du net à partir du brut (modèle calé sur les bulletins)
+  function netMonth(cfg, m, montantHS, prime, autres) {
+    const base = Math.round(salaireAt(cfg, m + '-01') / 12 * 100) / 100;
+    const brut = base + (montantHS || 0) + (prime || 0) + (autres || 0);
+    const tc = (cfg.tauxCotis ?? 22) / 100, exo = (cfg.exoHS ?? 11.31) / 100;
+    const cotis = tc * brut - exo * (montantHS || 0);
+    const transport = +(cfg.transport ?? 0) || 0;
+    const netAvant = brut - cotis + transport;
+    const netImp = brut - cotis - (1 - exo) * (montantHS || 0) + 0.0285 * brut;
+    const pas = Math.max(0, netImp) * (cfg.pasTaux ?? 0) / 100;
+    const r2 = v => Math.round(v * 100) / 100;
+    return { base, brut: r2(brut), cotis: r2(cotis), transport, netAvant: r2(netAvant), netImp: r2(netImp), pas: r2(pas), netPaye: r2(netAvant - pas) };
+  }
+
+  function mailText(rec, cfg) {
+    const L2 = [], T = EN ? {
+      hi: 'Hello,', intro: 'Here is the summary of my overtime for ', week: 'Week of ', ast: '- On-call: ', over: ' over the week: ', and: ' and ', h: (x, p) => fmtH(x) + ' at ' + p + '%',
+      tot: m => 'Total ' + m + ' (on-call included)', th: (x, p) => '- ' + fmtH(x) + ' at ' + p + '%', bye: 'Thanks,', wk: w => MOIS[+w.slice(5, 7) - 1] + ' ' + (+w.slice(8))
+    } : {
+      hi: 'Bonjour,', intro: 'Voici le récapitulatif de mes heures supplémentaires pour ', week: 'Semaine du ', ast: '- Astreinte : ', over: ' sur la semaine : ', and: ' et ', h: (x, p) => fmtH(x) + ' majorée' + (x > 1 ? 's' : '') + ' à ' + p + ' %',
+      tot: m => 'Total ' + m + ' (astreintes comprises)', th: (x, p) => '- ' + fmtH(x) + ' majorées à ' + p + ' %', bye: 'Merci,', wk: w => (+w.slice(8)) + ' ' + MOIS[+w.slice(5, 7) - 1]
+    };
+    L2.push(T.hi, '', T.intro + monthLabel(rec.m) + (EN ? ':' : ' :'), '');
+    for (const w of rec.weeks) {
+      L2.push(T.week + T.wk(w.week));
+      let ast = 0;
+      for (const e of w.items) {
+        const pl = (e.plages || []).filter(p => p[0]).map(fmtPlage).join(' / ');
+        if (e.type === 'hs') L2.push('- ' + dayMonth(e.date) + (pl ? ', ' + pl : '') + ' (' + fmtMin(e.duree) + ')' + (EN ? ': ' : ' : ') + (e.desc || ''));
+        else ast += e.duree;
+      }
+      if (ast) L2.push(T.ast + fmtMin(ast));
+      const tot = w.h25 + w.h50;
+      const parts = [];
+      if (w.h25) parts.push(T.h(w.h25, 25));
+      if (w.h50) parts.push(T.h(w.h50, 50));
+      L2.push('→ ' + fmtH(tot) + T.over + parts.join(T.and), '');
+    }
+    L2.push(T.tot(MOIS[+rec.m.slice(5) - 1]));
+    L2.push(T.th(rec.h25, 25));
+    if (rec.h50) L2.push(T.th(rec.h50, 50));
+    L2.push('', T.bye, cfg.signature || '');
+    return L2.join('\n');
+  }
+
+  return { LANG, LOC, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, monthRecap, mailText };
+})();
+if (typeof module !== 'undefined') module.exports = L;
