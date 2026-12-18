@@ -24,7 +24,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # Le dépôt utilise des identifiants SHA-256 : récupération manuelle (actions/checkout ne les gère pas)
+      - name: Récupération du code
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
 
       - uses: actions/setup-node@v4
         with:
