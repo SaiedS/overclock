@@ -113,7 +113,7 @@ Setup for each service is described below in [Sync across devices](#sync-across-
 ### Time clock and hours balance
 - Clock in, break, restroom break, back and clock out in one tap, with a live counter on the home screen.
 - Each clocked day counts **worked − expected** (7 h by default, half for a half-day of leave, nothing on weekends, public holidays and leave).
-- Read the **overall balance** as *longer days* − *shorter days*. In the example below: +2 h 47 of long days, −25 min of short days, so **+2 h 22**. The two excesses to decide (+2 h and +33 min = +2 h 33) are **already included** until you choose; excesses under 15 min and shortfalls count directly.
+- Read the **overall balance** as *longer days* − *shorter days*. In the example below: +2 h 47 of long days, −25 min of short days, so **+2 h 22**. From **1 minute** over, the app asks what to do with it; until you choose, that time is already included in the balance. Shortfalls count directly.
 - For each longer day, choose: **overtime** (paid, leaves the balance), **working time** (stays in the balance and makes up for shorter days) or **ignore** (not counted).
 - **Daily, weekly and monthly** summary in Summary → Working time.
 

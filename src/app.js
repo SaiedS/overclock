@@ -1263,7 +1263,7 @@
     const hsMin = arr(S.entries).filter(e => e.type === 'hs' && e.date === iso).reduce((s, e) => s + (+e.duree || 0), 0);
     let eff = delta;
     if (over > 0) { if (ch === 'ignore') eff = 0; else if (ch === 'cree') eff = over - hsMin; }
-    return { iso, c, exp, done, delta, over, ch, hsMin, eff, pending: done && over >= 15 && !ch };
+    return { iso, c, exp, done, delta, over, ch, hsMin, eff, pending: done && over > 0 && !ch };
   }
   function balances() {
     const days = Object.keys(S.pointage || {}).sort().map(dayBal).filter(b => b.done && b.c.ev.length);
@@ -1273,7 +1273,7 @@
     return { days, tot, plus, minus, pending, pendMin: pending.reduce((s, b) => s + b.over, 0) };
   }
   function overChoiceHTML(b) {
-    if (!(b.done && b.over >= 15)) return '';
+    if (!(b.done && b.over > 0)) return '';
     const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' : '';
     const btn = (k, lab, pri) => '<button class="btn sm' + (pri ? ' pri' : '') + (b.ch === k ? ' on' : '') + '" data-act="ptChoice" data-k="' + esc(k + ':' + b.iso) + '">' + esc(lab) + '</button>';
     return '<div class="ptsug"><b>' + esc(L.fmtMin(b.c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(b.over)) + ' de plus que ta journée de ' + esc(L.fmtMin(b.exp || jourMin())) + '. Que faire de ce temps ?' +
@@ -1306,7 +1306,7 @@
       '<section class="card hero"><div class="hl">Solde d\'heures global</div><div class="sv big ' + (B.tot < 0 ? 'neg' : 'pos') + '">' + esc(sgn(B.tot)) + '</div>' +
       '<div class="hrow">' + esc(B.tot < 0 ? 'Il te reste ' + L.fmtMin(-B.tot) + ' à rattraper.' : B.tot > 0 ? 'Tu as ' + L.fmtMin(B.tot) + ' d\'avance.' : 'Tu es à l\'équilibre.') + '</div>' +
       '<div class="bal3"><span><small>Jours en plus</small><b class="pos">' + esc(sgn(B.plus)) + '</b></span><span><small>Jours en moins</small><b class="neg">' + esc(sgn(-B.minus)) + '</b></span><span><small>Dont à traiter</small><b>' + esc(sgn(B.pendMin)) + '</b></span></div>' +
-      '<div class="small muted">' + esc('Solde = jours en plus − jours en moins. Les dépassements à traiter y sont déjà comptés tant que tu n\'as pas choisi ; ceux de moins de 15 min et les retards comptent directement.') + '</div></section>' +
+      '<div class="small muted">' + esc('Solde = jours en plus − jours en moins. Dès 1 min de dépassement, l\'appli te demande quoi en faire ; tant que tu n\'as pas choisi, il est compté dans le solde. Les retards comptent directement.') + '</div></section>' +
       '<div class="grid3">' + stat('Travaillé', L.fmtMin(mWork), L.monthLabel(m)) + stat('Attendu', L.fmtMin(mExp), inM.length + ' j pointés') + stat('Solde du mois', sgn(mEff), mHS ? 'HS ' + L.fmtMin(mHS) : '') + '</div>';
     if (B.pending.length) html += '<section class="card rmd"><div><b>' + B.pending.length + ' dépassement' + (B.pending.length > 1 ? 's' : '') + ' à traiter</b> : choisis heure sup, temps de travail ou ignorer.</div><div class="btns">' + B.pending.slice(0, 4).map(b => '<button class="btn sm" data-act="ptDay" data-k="' + esc(b.iso) + '">' + esc(L.dayMonth(b.iso) + ' · +' + L.fmtMin(b.over)) + '</button>').join('') + '</div></section>';
     // semaines du mois
@@ -1318,7 +1318,7 @@
         if (has && b.done) { w += b.c.work; e += b.exp; ef += b.eff; }
         if (has) any = true;
         if (!has && !b.exp) continue;
-        const tag = !has ? '<small class="muted">non pointé</small>' : !b.done ? '<small class="muted">en cours</small>' : b.pending ? '<span class="tag t-astreinte">à choisir</span>' : b.ch && b.over >= 15 ? '<small class="muted">' + esc(CHOIX[b.ch]) + '</small>' : '';
+        const tag = !has ? '<small class="muted">non pointé</small>' : !b.done ? '<small class="muted">en cours</small>' : b.pending ? '<span class="tag t-astreinte">à choisir</span>' : b.ch && b.over > 0 ? '<small class="muted">' + esc(CHOIX[b.ch]) + '</small>' : '';
         rows += '<button class="row" data-act="ptDay" data-k="' + esc(d) + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + (has ? esc((b.c.first || '–').replace(':', 'h') + ' → ' + (b.c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(b.c.pause) + (b.c.wc ? ' · WC ' + L.fmtMin(b.c.wc) : '')) : '') + '</small></span><span class="rv"><b>' + (has ? esc(L.fmtMin(b.c.work)) : '–') + '</b>' + (has && b.done ? '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>' : '') + tag + '</span></button>';
       }
       if (!rows || !any) continue;
