@@ -32,6 +32,40 @@ python3 -m http.server 8000
 ```
 Passer par un petit serveur local est plus fiable que d'ouvrir `index.html` directement (certains navigateurs limitent le stockage en `file://`).
 
+### Sur ton propre serveur (VPS, conteneur LXC, Raspberry Pi…)
+Overclock n'est qu'un ensemble de fichiers statiques : n'importe quel serveur web peut le faire tourner 24 h/24. Le serveur ne voit jamais tes données : tout reste dans le navigateur de chaque visiteur, donc plusieurs personnes peuvent utiliser la même instance, chacune avec ses propres données.
+
+1. **DNS** : crée un enregistrement `A` (et `AAAA` pour l'IPv6) qui fait pointer `overclock.example.com` vers l'IP publique de ton serveur. Ouvre les ports 80 et 443.
+2. **Récupère le code** :
+   ```bash
+   sudo git clone https://github.com/SaiedS/overclock.git /var/www/overclock
+   ```
+3. **Sers-le en HTTPS**, avec une des configurations prêtes du dossier [`deploy/`](deploy) :
+   - **Caddy** (le plus simple, certificat Let's Encrypt automatique) :
+     ```bash
+     sudo apt install caddy            # Debian 12+, Ubuntu 24.04+ ; sinon voir caddyserver.com/docs/install
+     sudo cp /var/www/overclock/deploy/Caddyfile /etc/caddy/Caddyfile
+     sudo nano /etc/caddy/Caddyfile    # remplace overclock.example.com par ton domaine
+     sudo systemctl reload caddy
+     ```
+   - **nginx + Certbot** :
+     ```bash
+     sudo apt install nginx certbot python3-certbot-nginx
+     sudo cp /var/www/overclock/deploy/nginx.conf /etc/nginx/sites-available/overclock
+     sudo nano /etc/nginx/sites-available/overclock   # renseigne server_name
+     sudo ln -s /etc/nginx/sites-available/overclock /etc/nginx/sites-enabled/
+     sudo nginx -t && sudo systemctl reload nginx
+     sudo certbot --nginx -d overclock.example.com
+     ```
+   - **Docker** : `docker compose -f deploy/compose.yaml up -d --build` sert l'appli sur le port 8080 ; place devant ton proxy HTTPS habituel (Caddy, Traefik, nginx…).
+4. **Mises à jour** : `/var/www/overclock/deploy/update.sh` récupère la dernière version (`git pull`). Pour mettre à jour automatiquement chaque nuit : `echo "0 4 * * * root /var/www/overclock/deploy/update.sh" | sudo tee /etc/cron.d/overclock`.
+5. **Instance privée (optionnel)** : décommente le bloc `basic_auth` du Caddyfile (génère le hash avec `caddy hash-password`) ou utilise `auth_basic` dans nginx.
+
+Le HTTPS compte : sans lui, les téléphones peuvent refuser d'installer la page sur l'écran d'accueil, et la copie dans le presse-papiers peut être bloquée.
+
+### Services d'hébergement statique
+Tout hébergeur de sites statiques convient, sans étape de build : **Cloudflare Pages**, **Netlify**, **Vercel**, **GitLab Pages**… Connecte ton fork, laisse la commande de build vide, indique la racine du dépôt (`/`) comme dossier de sortie, puis ajoute ton propre domaine dans les réglages DNS du service.
+
 ### Premier lancement : tutoriel pour les nouveaux utilisateurs
 1. **Visite guidée.** Au premier lancement, un court tutoriel s'ouvre par-dessus les données de démo (salariée fictive « Camille Martin »). Parcours-le, ou coche **« Ne plus afficher au démarrage »** pour le masquer définitivement. Tu peux le rouvrir à tout moment dans **Réglages → Aide**.
 2. **Efface la démo.** Sur le dernier écran du tutoriel (ou **Réglages → Données → Tout effacer**), supprime les données de démonstration.
@@ -116,6 +150,7 @@ src/logic.js      calculs : majorations, jours fériés, congés, prime, net
 src/demo.js       données de démonstration fictives
 src/app.js        interface, stockage local, PDF, exports
 docs/             captures d'écran (en/, fr/)
+deploy/           configurations Caddy, nginx, Docker et script de mise à jour
 ```
 
 Bibliothèques chargées à la demande depuis cdnjs : [pdf-lib](https://pdf-lib.js.org) (génération des PDF), [PDF.js](https://mozilla.github.io/pdf.js/) (visionneuse), [ExcelJS](https://github.com/exceljs/exceljs) (exports Excel). Il faut donc être connecté pour générer un PDF ou un fichier Excel.

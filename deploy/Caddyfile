@@ -1,0 +1,25 @@
+# Overclock — Caddy (HTTPS automatique avec Let's Encrypt)
+# Remplace overclock.example.com par ton domaine, puis : sudo systemctl reload caddy
+overclock.example.com {
+	root * /var/www/overclock
+	encode zstd gzip
+	file_server
+
+	# Ne servir que l'appli (pas le dossier .git ni les fichiers de déploiement)
+	@hidden path /.git* /deploy/* /docs/*
+	respond @hidden 404
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=31536000"
+	}
+	@static path /src/*
+	header @static Cache-Control "public, max-age=3600"
+
+	# Optionnel : protéger l'accès par mot de passe (hash : caddy hash-password)
+	# basic_auth {
+	# 	moi $2a$14$remplace_par_le_hash
+	# }
+}

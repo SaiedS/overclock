@@ -32,6 +32,40 @@ python3 -m http.server 8000
 ```
 A small local server is more reliable than opening `index.html` directly (some browsers restrict storage on `file://`).
 
+### On your own server (VPS, LXC container, Raspberry Pi…)
+Overclock is a set of static files: any web server can run it 24/7. The server never sees your data: everything stays in each visitor's browser, so several people can use the same instance, each with their own data.
+
+1. **DNS**: create an `A` record (and `AAAA` for IPv6) pointing `overclock.example.com` to your server's public IP. Open ports 80 and 443.
+2. **Get the code**:
+   ```bash
+   sudo git clone https://github.com/SaiedS/overclock.git /var/www/overclock
+   ```
+3. **Serve it with HTTPS**, using one of the ready-made configs in [`deploy/`](deploy):
+   - **Caddy** (simplest, automatic Let's Encrypt certificate):
+     ```bash
+     sudo apt install caddy            # Debian 12+, Ubuntu 24.04+; otherwise see caddyserver.com/docs/install
+     sudo cp /var/www/overclock/deploy/Caddyfile /etc/caddy/Caddyfile
+     sudo nano /etc/caddy/Caddyfile    # replace overclock.example.com with your domain
+     sudo systemctl reload caddy
+     ```
+   - **nginx + Certbot**:
+     ```bash
+     sudo apt install nginx certbot python3-certbot-nginx
+     sudo cp /var/www/overclock/deploy/nginx.conf /etc/nginx/sites-available/overclock
+     sudo nano /etc/nginx/sites-available/overclock   # set server_name
+     sudo ln -s /etc/nginx/sites-available/overclock /etc/nginx/sites-enabled/
+     sudo nginx -t && sudo systemctl reload nginx
+     sudo certbot --nginx -d overclock.example.com
+     ```
+   - **Docker**: `docker compose -f deploy/compose.yaml up -d --build` serves the app on port 8080; put your usual HTTPS reverse proxy (Caddy, Traefik, nginx…) in front of it.
+4. **Updates**: `/var/www/overclock/deploy/update.sh` pulls the latest version (`git pull`). To update automatically every night: `echo "0 4 * * * root /var/www/overclock/deploy/update.sh" | sudo tee /etc/cron.d/overclock`.
+5. **Private instance (optional)**: uncomment the `basic_auth` block in the Caddyfile (generate the hash with `caddy hash-password`) or use `auth_basic` in nginx.
+
+HTTPS matters: without it, phones may refuse to install the page on the home screen, and copying to the clipboard can be blocked.
+
+### Static hosting services
+Any static host works with no build step: **Cloudflare Pages**, **Netlify**, **Vercel**, **GitLab Pages**… Connect your fork, leave the build command empty, set the output directory to the repository root (`/`), then add your own domain in the service's DNS settings.
+
 ### First launch: tutorial for new users
 1. **Guided tour.** On first launch a short tutorial opens on top of the demo data (fictitious employee “Camille Martin”). Go through it, or tick **“Don't show at startup”** to hide it for good. You can open it again any time in **Settings → Help**.
 2. **Erase the demo.** On the last tutorial screen (or **Settings → Data → Erase everything**), clear the demo data.
@@ -116,6 +150,7 @@ src/logic.js      calculations: premiums, public holidays, leave, allowance, net
 src/demo.js       fictitious demo data
 src/app.js        UI, local storage, PDFs, exports
 docs/             screenshots (en/, fr/)
+deploy/           Caddy, nginx, Docker configs and update script
 ```
 
 Libraries loaded on demand from cdnjs: [pdf-lib](https://pdf-lib.js.org) (PDF generation), [PDF.js](https://mozilla.github.io/pdf.js/) (viewer), [ExcelJS](https://github.com/exceljs/exceljs) (Excel exports). You need a connection to generate a PDF or an Excel file.
