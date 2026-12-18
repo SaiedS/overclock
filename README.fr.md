@@ -4,13 +4,13 @@
 
 > Suivi des heures sup, astreintes, congés et notes de frais. Local-first, pensé pour le téléphone, sans serveur.
 
-Overclock est une petite application web pour suivre ses **heures supplémentaires**, ses **astreintes**, ses **congés** et ses **notes de frais**, avec les règles françaises de base : majorations à 25 % / 50 %, congés en jours ouvrables, prime d'astreinte, estimation du net.
+Overclock est une petite application web pour suivre ses **heures supplémentaires**, ses **astreintes**, son **pointage**, ses **congés**, ses **bulletins de paie** et ses **notes de frais**, avec les règles françaises de base : majorations à 25 % / 50 %, congés en jours ouvrables, prime d'astreinte, estimation du net.
 
 - **Aucune installation, aucun compte, aucun serveur** : tout tient dans une page web.
 - **Les données restent dans ton navigateur**, sur ton appareil (localStorage pour les saisies, IndexedDB pour les fichiers). Rien n'est envoyé nulle part.
 - **Bilingue** : français et anglais, bascule à tout moment avec le bouton en haut.
 - Pensée pour le téléphone, utilisable sur ordinateur, thème clair et sombre.
-- Livrée avec des **données de démonstration fictives** : explore l'appli, puis efface tout et saisis les tiennes.
+- Livrée avec des **données de démonstration fictives** et une **visite guidée** : explore l'appli, puis efface tout et laisse l'**assistant de démarrage** t'accompagner pour saisir les tiennes.
 
 | Accueil | Récap du mois | Statistiques | Notes de frais |
 |---|---|---|---|
@@ -32,14 +32,33 @@ python3 -m http.server 8000
 ```
 Passer par un petit serveur local est plus fiable que d'ouvrir `index.html` directement (certains navigateurs limitent le stockage en `file://`).
 
-### Commencer avec tes propres données
-Au premier lancement, l'appli charge un jeu de données fictif (salariée « Camille Martin », entreprise « Exemple SAS »).
-Quand tu as fait le tour : **Réglages → Données → Tout effacer**, puis renseigne tes réglages (salaire, date d'entrée, identité…).
-Tu peux recharger la démo à tout moment depuis le même écran.
+### Premier lancement : tutoriel pour les nouveaux utilisateurs
+1. **Visite guidée.** Au premier lancement, un court tutoriel s'ouvre par-dessus les données de démo (salariée fictive « Camille Martin »). Parcours-le, ou coche **« Ne plus afficher au démarrage »** pour le masquer définitivement. Tu peux le rouvrir à tout moment dans **Réglages → Aide**.
+2. **Efface la démo.** Sur le dernier écran du tutoriel (ou **Réglages → Données → Tout effacer**), supprime les données de démonstration.
+3. **Assistant de démarrage.** Il se lance tout seul après l'effacement et prend environ cinq minutes. Tu peux le quitter et le reprendre plus tard depuis **Réglages → Aide**. Il passe par :
+   - **Toi et ton contrat** : nom, entreprise, date d'entrée, convention collective (Syntec ou autre), durée de la journée.
+   - **Rémunération** : salaire brut annuel, remboursement transport (Navigo…), part salariale de la mutuelle, taux de cotisations, taux de prélèvement à la source.
+   - **Primes de l'année** : prime de vacances (obligatoire en convention Syntec), 13e mois ou prime de fin d'année, et le mois de versement.
+   - **Astreinte** : prime par jour, coefficient week-end / férié, ton nom dans le planning.
+   - **Bulletins de paie** : importe tes derniers bulletins en PDF (mois et montants lus automatiquement quand le format est reconnu) ou saisis les chiffres importants à la main : brut, heures sup, prime d'astreinte, primes, transport, net payé, impôt, solde de congés.
+   - **Interventions d'astreinte** : colle tes interventions passées directement depuis un tableur (date, début, fin, temps réel, **heures comptées**, client, description…).
+4. **Rappels.** Dans **Réglages → Pointage et rappels**, règle tes horaires habituels, active ou coupe chaque rappel, puis télécharge le fichier agenda (voir plus bas).
+
+Tu peux recharger la démo à tout moment depuis **Réglages → Données**.
 
 ## Fonctionnalités
 
+**Pointage**
+- Arrivée, pause, pause WC, reprise et départ en un geste, avec un compteur en direct sur l'accueil.
+- Historique par jour : temps travaillé, pauses, temps WC ; chaque pointage se corrige.
+- Quand la journée dépasse ta durée normale (7 h par défaut), l'appli propose de créer l'heure sup déjà remplie.
+
+**Rappels**
+- Rappels dans l'appli en haut de l'accueil : pointer l'arrivée / le départ, astreinte du jour, bulletin à importer (vers le 5e jour ouvré), notes de frais et congés 5 jours avant la fin du mois, heures sup ou intervention le soir.
+- **Fichier agenda (.ics)** avec des alarmes natives : les rappels sonnent sur ton téléphone même appli fermée. Chaque type de rappel se désactive, et tes horaires sont réglables.
+
 **Heures supplémentaires et astreintes**
+- Collage des interventions d'astreinte depuis un tableur (avec ou sans ligne de titres).
 - Saisie par plages horaires (plusieurs plages possibles), durée retenue modifiable.
 - Astreintes : statut, priorité, client, contact, collègue, temps effectif ; l'heure entamée est comptée (modifiable).
 - Majorations calculées **par semaine civile** (lundi → dimanche) : les 8 premières heures au-delà de 35 h à 25 %, les suivantes à 50 % (seuil réglable).
@@ -59,7 +78,8 @@ Tu peux recharger la démo à tout moment depuis le même écran.
 **Salaire**
 - Historique des salaires bruts (chaque salaire s'applique à partir de sa date).
 - Estimation du brut et du net du mois (cotisations, réduction de cotisations sur les heures sup, remboursement transport, prélèvement à la source), primes exceptionnelles.
-- Saisie des bulletins pour comparer **calculé vs payé**.
+- Saisie des bulletins pour comparer **calculé vs payé**, avec remboursement transport, mutuelle et prime de vacances.
+- **Import des bulletins en PDF** : le mois et les montants sont lus automatiquement quand la mise en page est reconnue (testé sur une mise en page de paie française courante ; d'autres logiciels de paie peuvent demander une saisie manuelle). Les bulletins sont rangés dans Docs, prêts à consulter ou télécharger.
 
 **Notes de frais**
 - Dépenses par mois et par catégorie, factures jointes (PDF ou photo) ou « facture papier » cochée.
@@ -94,6 +114,12 @@ docs/             captures d'écran (en/, fr/)
 ```
 
 Bibliothèques chargées à la demande depuis cdnjs : [pdf-lib](https://pdf-lib.js.org) (génération des PDF), [PDF.js](https://mozilla.github.io/pdf.js/) (visionneuse), [ExcelJS](https://github.com/exceljs/exceljs) (exports Excel). Il faut donc être connecté pour générer un PDF ou un fichier Excel.
+
+### Rappels et notifications
+Une page web ne peut pas réveiller ton téléphone quand elle est fermée : Overclock passe donc par ton agenda. **Réglages → Pointage et rappels → Télécharger mes rappels**. Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock ». Quand tu changes un réglage, supprime ce calendrier et importe le nouveau fichier. Les rappels s'affichent aussi dans l'appli.
+
+### Lecture des bulletins PDF
+Les PDF sont lus dans le navigateur avec PDF.js ; rien n'est envoyé. Le lecteur cherche des libellés comme *Période*, *Salaire de base*, *Heures supplémentaires 25 % / 50 %*, *Prime d'astreinte*, *Salaire brut*, *Net à payer avant impôt*, *Impôt sur le revenu prélevé à la source*, *Net payé*, *Solde* (congés). Si ton logiciel de paie utilise d'autres libellés, adapte `parseBulletin` dans `src/app.js` ; les contributions sont bienvenues.
 
 ### Traductions
 Le français est la langue source de l'interface. `src/i18n.js` contient les textes anglais : correspondances exactes (`EN`), puis motifs pour les phrases construites avec des nombres ou des dates (`RX`, `FRAG`). Pour ajouter une langue, copie le bloc `EN`, traduis les valeurs et déclare-la dans `DICTS`. Les contributions sont bienvenues.

@@ -4,13 +4,13 @@
 
 > Overtime, on-call, leave and expense tracker. Local-first, mobile-first, zero backend.
 
-Overclock is a small web app to keep track of your **overtime**, **on-call duty**, **paid leave** and **expense reports**, with the basic French labour rules built in: 25% / 50% overtime premiums, leave counted in working days, on-call allowance, net salary estimate.
+Overclock is a small web app to keep track of your **overtime**, **on-call duty**, **time clock**, **paid leave**, **payslips** and **expense reports**, with the basic French labour rules built in: 25% / 50% overtime premiums, leave counted in working days, on-call allowance, net salary estimate.
 
 - **No install, no account, no server.** It's one static web page.
 - **Your data stays in your browser**, on your device (localStorage for entries, IndexedDB for files). Nothing is sent anywhere.
 - **Bilingual**: French and English, switch any time with the button in the header.
 - Designed for phones, works on desktop, light and dark themes.
-- Ships with **fictitious demo data**: explore the app, then erase everything and enter your own.
+- Ships with **fictitious demo data** and a **guided tour**: explore the app, then erase everything and let the **setup assistant** walk you through your own data.
 
 | Home | Monthly summary | Stats | Expense reports |
 |---|---|---|---|
@@ -32,14 +32,33 @@ python3 -m http.server 8000
 ```
 A small local server is more reliable than opening `index.html` directly (some browsers restrict storage on `file://`).
 
-### Start with your own data
-On first launch the app loads a fictitious data set (employee “Camille Martin”, company “Example Ltd”).
-When you're done exploring: **Settings → Data → Erase everything**, then fill in your settings (salary, start date, identity…).
-You can reload the demo at any time from the same screen.
+### First launch: tutorial for new users
+1. **Guided tour.** On first launch a short tutorial opens on top of the demo data (fictitious employee “Camille Martin”). Go through it, or tick **“Don't show at startup”** to hide it for good. You can open it again any time in **Settings → Help**.
+2. **Erase the demo.** On the last tutorial screen (or **Settings → Data → Erase everything**), clear the demo data.
+3. **Setup assistant.** It starts on its own after erasing and takes about five minutes. You can leave it and resume later from **Settings → Help**. It goes through:
+   - **You and your contract**: name, company, start date, collective agreement (Syntec or other), working day length.
+   - **Pay**: annual gross salary, transport reimbursement (e.g. Navigo), health insurance employee share, contribution rate, tax withholding rate.
+   - **Yearly bonuses**: holiday bonus (*prime de vacances*, mandatory under the Syntec agreement), 13th month or year-end bonus, and the month they are paid.
+   - **On-call**: daily allowance, weekend / holiday multiplier, your name in the on-call schedule.
+   - **Payslips**: import your recent payslips as PDFs (the month and amounts are read when the format is recognised) or enter the key figures by hand: gross, overtime, on-call allowance, bonuses, transport, net paid, tax, leave balance.
+   - **On-call interventions**: paste your past interventions straight from a spreadsheet (date, start, end, actual time, **counted hours**, client, description…).
+4. **Reminders.** In **Settings → Time clock and reminders**, set your usual hours, turn each reminder on or off, then download the calendar file (see below).
+
+You can reload the demo at any time from **Settings → Data**.
 
 ## Features
 
+**Time clock**
+- One-tap clock in, break, restroom break, back to work and clock out, with a live timer on Home.
+- Daily history with worked time, breaks and restroom time; every event can be corrected.
+- When a day runs longer than your working day (7 h by default), the app offers to create the overtime entry, already filled in.
+
+**Reminders**
+- In-app reminders at the top of Home: clock in / out, on-call today, payslip to import (around the 5th working day), expenses and leave 5 days before month end, overtime or intervention in the evening.
+- **Calendar file (.ics)** with native alarms, so reminders ring on your phone even when the app is closed. Each reminder type can be turned off, and your hours are configurable.
+
 **Overtime and on-call**
+- Paste on-call interventions from a spreadsheet (with or without a header row).
 - Entries by time slots (several per day), editable counted duration.
 - On-call interventions: status, priority, client, contact, colleague, actual time; a started hour counts as a full hour (configurable).
 - Premiums computed **per calendar week** (Monday → Sunday): the first 8 hours beyond 35 h at 25%, the following ones at 50% (threshold configurable).
@@ -59,7 +78,8 @@ You can reload the demo at any time from the same screen.
 **Salary**
 - Gross salary history (each salary applies from its date).
 - Estimated gross and net for the month (contributions, overtime contribution relief, transport reimbursement, income tax withholding), one-off bonuses.
-- Enter your payslips to compare **calculated vs paid**.
+- Enter your payslips to compare **calculated vs paid**, including transport reimbursement, health insurance and holiday bonus.
+- **Import payslips as PDFs**: the month and amounts are read automatically when the layout is recognised (tested on a common French payroll layout; other layouts may need manual entry). Payslips are kept in Docs, ready to view or download.
 
 **Expense reports**
 - Expenses per month and per category, with receipts attached (PDF or photo) or “paper receipt” ticked.
@@ -94,6 +114,12 @@ docs/             screenshots (en/, fr/)
 ```
 
 Libraries loaded on demand from cdnjs: [pdf-lib](https://pdf-lib.js.org) (PDF generation), [PDF.js](https://mozilla.github.io/pdf.js/) (viewer), [ExcelJS](https://github.com/exceljs/exceljs) (Excel exports). You need a connection to generate a PDF or an Excel file.
+
+### Reminders and notifications
+A web page can't wake your phone when it's closed, so Overclock relies on your calendar: **Settings → Time clock and reminders → Download my reminders**. Open the file on your phone and add it to a dedicated “Overclock” calendar. When you change a setting, delete that calendar and import the new file. Reminders also show inside the app.
+
+### Payslip PDF reading
+PDFs are read in the browser with PDF.js; nothing is uploaded. The reader looks for labels such as *Période*, *Salaire de base*, *Heures supplémentaires 25 % / 50 %*, *Prime d'astreinte*, *Salaire brut*, *Net à payer avant impôt*, *Impôt sur le revenu prélevé à la source*, *Net payé*, *Solde* (leave). If your payroll software uses other labels, adapt `parseBulletin` in `src/app.js`, pull requests welcome.
 
 ### Translations
 French is the source language of the interface. `src/i18n.js` holds the English strings: exact matches (`EN`), then patterns for sentences built with numbers or dates (`RX`, `FRAG`). To add a language, copy the `EN` block, translate the values and register it in `DICTS`. Pull requests welcome.

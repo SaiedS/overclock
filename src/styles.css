@@ -117,3 +117,15 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .langb{flex:none;height:30px;min-width:38px;padding:0 9px;border-radius:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 12px/1 inherit;letter-spacing:.04em;cursor:pointer}
 .seg.lang{margin:2px 0 0}
 [hidden]{display:none!important}
+
+/* Pointage et rappels */
+.card.pt .ct{display:flex;align-items:center;justify-content:space-between;gap:8px}.ctr{display:flex;gap:12px}
+.lnk{background:none;border:0;padding:0;color:var(--acc);font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-transform:none;letter-spacing:0}
+.pts{font-size:15px;font-weight:600;margin:2px 0 10px}.ptbs{display:flex;gap:8px;flex-wrap:wrap}.ptb{flex:1 1 0;min-width:84px;min-height:52px;font-size:16px}
+.ptl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.pte{font-size:12px;padding:3px 8px;border-radius:12px;background:var(--bg2,rgba(127,127,127,.12))}
+.pt-in,.pt-back{color:var(--ok,#0a7a50)}.pt-out{color:var(--acc)}.pt-wc,.pt-pause{color:var(--mute)}.ptt{margin-top:10px}
+.ptsug{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--acc-soft);font-size:14px}
+.card.rmd{position:relative;padding-right:40px;border-left:4px solid var(--acc)}.card.rmd .x{position:absolute;top:8px;right:8px}.card.rmd .btns{margin-top:8px}
+.tgl{display:flex;gap:12px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}.tgl input{width:20px;height:20px;margin-top:2px;flex:none}.tgl span{display:flex;flex-direction:column}.tgl small{color:var(--mute);font-size:12px}
+
+.tuto{font-size:16px;line-height:1.55;margin:4px 0 14px}.dots{display:flex;gap:6px;justify-content:center;margin:0 0 14px}.dots span{width:7px;height:7px;border-radius:50%;background:var(--line)}.dots span.on{background:var(--acc)}

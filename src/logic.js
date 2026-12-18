@@ -159,11 +159,12 @@ const L = (() => {
     const tc = (cfg.tauxCotis ?? 22) / 100, exo = (cfg.exoHS ?? 11.31) / 100;
     const cotis = tc * brut - exo * (montantHS || 0);
     const transport = +(cfg.transport ?? 0) || 0;
-    const netAvant = brut - cotis + transport;
+    const mutuelle = +(cfg.mutuelle ?? 0) || 0; // part salariale de la complémentaire santé (€ / mois)
+    const netAvant = brut - cotis + transport - mutuelle;
     const netImp = brut - cotis - (1 - exo) * (montantHS || 0) + 0.0285 * brut;
     const pas = Math.max(0, netImp) * (cfg.pasTaux ?? 0) / 100;
     const r2 = v => Math.round(v * 100) / 100;
-    return { base, brut: r2(brut), cotis: r2(cotis), transport, netAvant: r2(netAvant), netImp: r2(netImp), pas: r2(pas), netPaye: r2(netAvant - pas) };
+    return { base, brut: r2(brut), cotis: r2(cotis), transport, mutuelle, netAvant: r2(netAvant), netImp: r2(netImp), pas: r2(pas), netPaye: r2(netAvant - pas) };
   }
 
   function mailText(rec, cfg) {

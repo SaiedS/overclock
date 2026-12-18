@@ -3,7 +3,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const DEFAULT_CFG = { salaires: [{ from: '2024-01-01', brut: 36000 }], primeJour: 10, primeMult: 2, cpMois: 2.5, vendredi: 2, demiVendredi: 1, entree: '2024-01-01', seuil25: 8, heuresMois: 151.67, signature: '', moi: L.LANG === 'en' ? 'Me' : 'Moi', cpDepart: 0, tauxCotis: 22, exoHS: 11.31, transport: 0, pasTaux: 0, nom: '', prenom: '', entreprise: '', remiseA: '', abos: [] };
-  const S = { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, cfg: null, loaded: {}, mode: 'init' };
+  const S = { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {}, cfg: null, loaded: {}, mode: 'init' };
   const ui = { view: 'home', month: L.monthOf(L.todayISO()), filter: 'all', listMonth: '', recapTab: 'mois', calMonth: L.monthOf(L.todayISO()), globalPer: 'all' };
   try { const u = JSON.parse(sessionStorage.getItem('overclock-ui') || 'null'); if (u) Object.assign(ui, u, { month: ui.month, calMonth: ui.calMonth }); } catch (e) { }
   const saveUI = () => { try { sessionStorage.setItem('overclock-ui', JSON.stringify({ view: ui.view, filter: ui.filter, recapTab: ui.recapTab })); } catch (e) { } };
@@ -16,7 +16,7 @@
   // ---------- Stockage local (localStorage) ----------
   const KEY = 'overclock-data';
   let saveT = 0;
-  function persist() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
+  function persist() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
   function loadLocal() { try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) { Object.assign(S, c); return true; } } catch (e) { } return false; }
   function setStatus(txt, kind) { const el = $('#status'); el.textContent = txt; el.dataset.kind = kind || ''; }
   async function write(col, id, obj) {
@@ -86,7 +86,7 @@
     if (holder === c.moi) { let e = today; while (dayMap[L.addDays(e, 1)] === c.moi) e = L.addDays(e, 1); astTxt = 'C\'est toi'; astSub = 'jusqu\'au ' + L.JOURS[L.dow(e)] + ' ' + L.dayMonth(e); }
     else { astTxt = holder ? holder : 'Personne'; let n = null; for (let i = 1; i < 120; i++) { const x = L.addDays(today, i); if (dayMap[x] === c.moi) { n = x; break; } } astSub = n ? 'Ton prochain tour : ' + L.JOURS[L.dow(n)] + ' ' + L.dayMonth(n) : 'Aucun tour prévu'; }
     const recent = d.entries.concat(d.conges.map(x => Object.assign({ type: 'conge', date: x.from }, x))).sort((a, b) => (b.date + (b.id || '')) < (a.date + (a.id || '')) ? -1 : 1).slice(0, 6);
-    return monthNav('month', m) +
+    return remindersHTML() + ptCard() + monthNav('month', m) +
       '<section class="card hero"><div class="hl">Heures majorées · paie de ' + esc(L.monthLabel(m)) + '</div>' +
       '<div class="grid2">' + stat('à 25 %', L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat('à 50 %', L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + '</div>' +
       '<div class="hrow"><span>Dont heures sup ' + esc(L.fmtH(rec.hHS)) + ' · astreinte ' + esc(L.fmtH(rec.hAst)) + '</span></div>' +
@@ -131,6 +131,7 @@
     const chip = (k, l) => '<button class="chip ' + (ui.filter === k ? 'on' : '') + '" data-act="filter" data-k="' + k + '">' + l + '</button>';
     let html = '<div class="chips">' + chip('all', 'Tout') + chip('hs', 'Heures sup') + chip('astreinte', 'Astreintes') + chip('conge', 'Congés') + chip('prime', 'Primes') + '</div>' +
       '<label class="sel">Mois de paie <select data-act="listMonth"><option value="">Tous</option>' + months.map(m => '<option value="' + m + '"' + (m === ui.listMonth ? ' selected' : '') + '>' + esc(L.monthLabel(m)) + '</option>').join('') + '</select></label>';
+    if (ui.filter === 'astreinte') html += '<button class="btn sm" data-act="paste" style="margin:4px 0">Coller des interventions depuis un tableur</button>';
     html += '<div class="muted small">' + items.length + ' ligne' + (items.length > 1 ? 's' : '') + '</div>';
     let cur = '';
     for (const e of items) { const m = L.monthOf(e.date); if (m !== cur) { cur = m; html += '<h3 class="mh">' + esc(L.monthLabel(m)) + '</h3>'; } html += rowHTML(e); }
@@ -155,9 +156,10 @@
       const n = L.netMonth(c, m, rec.montantHS, pr, autresFor(m));
       const bv = k => bul && bul[k] !== undefined && bul[k] !== '' ? +bul[k] : null;
       const line = (lab, v, bvv, cls) => '<tr class="' + (cls || '') + '"><td>' + lab + '</td><td>' + esc(L.fmtEur(v)) + '</td><td>' + (bvv == null ? '—' : esc(L.fmtEur(bvv))) + '</td></tr>';
-      html += '<section class="card"><div class="ct">Salaire du mois</div><table class="cmp"><thead><tr><th></th><th>Estimé</th><th>Bulletin</th></tr></thead><tbody>' +
+      const bd = bulDoc(m);
+      html += '<section class="card"><div class="ct">Salaire du mois</div>' + (bd ? '<div class="btns" style="margin:0 0 8px"><button class="btn sm pri" data-view="' + esc(bd.id) + '">Voir le bulletin (PDF)</button><button class="btn sm" data-act="bulDl" data-k="' + esc(bd.id) + '">Télécharger</button></div>' : '') + '<table class="cmp"><thead><tr><th></th><th>Estimé</th><th>Bulletin</th></tr></thead><tbody>' +
         line('Salaire de base', n.base, bv('base')) + line('Heures sup', rec.montantHS, null) + line('Prime d\'astreinte', pr, bv('prime')) + (() => { const pl = primesOf(m); if (pl.length) return pl.map((p, i) => line(esc(p.label || 'Prime exceptionnelle'), +p.montant || 0, i === pl.length - 1 && bul ? +bul.autres || 0 : null)).join(''); return bul && +bul.autres ? line(esc(bul.autresLabel || 'Autres primes'), +bul.autres, +bul.autres) : ''; })() +
-        line('<b>Brut</b>', n.brut, bv('brut'), 'tot') + line('Cotisations salariales', -n.cotis, null) + line('Remboursement transport', n.transport, null) +
+        line('<b>Brut</b>', n.brut, bv('brut'), 'tot') + line('Cotisations salariales', -n.cotis, null) + line('Remboursement transport', n.transport, null) + (n.mutuelle ? line('Mutuelle (part salariale)', -n.mutuelle, null) : '') +
         line('<b>Net avant impôt</b>', n.netAvant, bv('netAvant'), 'tot') + line('Impôt à la source (' + esc(String(c.pasTaux).replace('.', ',')) + ' %)', -n.pas, bv('pas') == null ? null : -bv('pas')) + (bv('retenues') ? line('Autres retenues', 0, -bv('retenues')) : '') +
         line('<b>Net payé</b>', n.netPaye, bv('netPaye'), 'tot big') + '</tbody></table>' +
         '<div class="muted small">Estimation (cotisations ≈ ' + esc(String(c.tauxCotis).replace('.', ',')) + ' % du brut, avec la réduction de cotisations sur les heures sup). Les congés et absences du mois peuvent la décaler de quelques dizaines d\'euros.' + (bul && (bul.base || bul.brut) ? '' : '') + '</div></section>';
@@ -238,6 +240,7 @@
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
     const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + k + '" type="' + type + '"' + (step ? ' step="' + step + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
     return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' +
+      helpCard() + notifCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
       sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + i + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + i + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + i + '" aria-label="Supprimer">×</button></div>').join('') +
       '<small class="muted">Chaque salaire s\'applique à partir de sa date. Taux horaire = brut ÷ 12 ÷ ' + esc(c.heuresMois) + ' h.</small></section>' +
@@ -247,10 +250,10 @@
       '<section class="card"><div class="ct">Astreinte</div>' + f('primeJour', 'Prime par jour (€ brut)', 'number', '0.5') + f('primeMult', 'Coefficient week-end et férié', 'number', '0.5') + f('moi', 'Ton nom dans le planning', 'text') + '</section>' +
       '<section class="card"><div class="ct">Heures sup</div>' + f('seuil25', 'Heures à 25 % par semaine avant 50 %', 'number', '0.5', 'De la 36e à la 43e heure : 8 h') + f('heuresMois', 'Heures mensuelles', 'number', '0.01') + f('signature', 'Signature du mail', 'text') + '</section>' +
       '<section class="card"><div class="ct">Congés</div>' + f('entree', 'Date d\'entrée', 'date') + f('cpMois', 'Jours acquis par mois', 'number', '0.01') + f('vendredi', 'Vendredi entier compte', 'number', '0.5') + f('demiVendredi', 'Demi-vendredi compte', 'number', '0.5') + f('cpDepart', 'Ajustement de solde (j)', 'number', '0.5', 'À utiliser seulement si ton solde diffère du bulletin') + '</section>' +
-      '<section class="card"><div class="ct">Estimation du net</div>' + f('tauxCotis', 'Cotisations salariales (% du brut)', 'number', '0.05', 'Environ 22 % : ajuste avec tes bulletins') + f('exoHS', 'Réduction de cotisations sur les HS (%)', 'number', '0.01') + f('transport', 'Remboursement transport (€ / mois)', 'number', '0.01') + f('pasTaux', 'Taux de prélèvement à la source (%)', 'number', '0.1', 'Ton taux personnalisé, visible sur le bulletin') + '</section>' +
-      '<section class="card"><div class="ct">Bulletins de paie</div>' + Object.keys(S.bulletins).sort().reverse().map(m => '<button class="row" data-act="editBul" data-k="' + m + '"><span class="rm"><b>' + esc(L.monthLabel(m)) + '</b><small>' + esc(L.fmtH(+S.bulletins[m].hs25 || 0)) + ' à 25 % · ' + esc(L.fmtH(+S.bulletins[m].hs50 || 0)) + ' à 50 % · prime ' + esc(L.fmtEur(+S.bulletins[m].prime || 0)) + '</small></span><span class="rv">' + (S.bulletins[m].netPaye !== undefined && S.bulletins[m].netPaye !== '' ? esc(L.fmtEur(+S.bulletins[m].netPaye)) : '—') + '<small>brut ' + esc(L.fmtEur(+S.bulletins[m].brut || 0)) + '</small></span></button>').join('') + '<button class="btn" data-act="editBul" data-k="">+ Ajouter un bulletin</button></section>' +
+      '<section class="card"><div class="ct">Estimation du net</div>' + f('tauxCotis', 'Cotisations salariales (% du brut)', 'number', '0.05', 'Environ 22 % : ajuste avec tes bulletins') + f('exoHS', 'Réduction de cotisations sur les HS (%)', 'number', '0.01') + f('transport', 'Remboursement transport (€ / mois)', 'number', '0.01')  + f('mutuelle', 'Mutuelle, part salariale (€ / mois)', 'number', '0.01')+ f('pasTaux', 'Taux de prélèvement à la source (%)', 'number', '0.1', 'Ton taux personnalisé, visible sur le bulletin') + '</section>' +
+      '<section class="card"><div class="ct">Bulletins de paie</div><button class="btn sm" data-act="bulAll" style="margin:0 0 8px">Voir tous les bulletins PDF</button>' + Object.keys(S.bulletins).sort().reverse().map(m => '<button class="row" data-act="editBul" data-k="' + m + '"><span class="rm"><b>' + esc(L.monthLabel(m)) + (bulDoc(m) ? ' <span class="ok">· PDF</span>' : '') + '</b><small>' + esc(L.fmtH(+S.bulletins[m].hs25 || 0)) + ' à 25 % · ' + esc(L.fmtH(+S.bulletins[m].hs50 || 0)) + ' à 50 % · prime ' + esc(L.fmtEur(+S.bulletins[m].prime || 0)) + '</small></span><span class="rv">' + (S.bulletins[m].netPaye !== undefined && S.bulletins[m].netPaye !== '' ? esc(L.fmtEur(+S.bulletins[m].netPaye)) : '—') + '<small>brut ' + esc(L.fmtEur(+S.bulletins[m].brut || 0)) + '</small></span></button>').join('') + '<button class="btn" data-act="editBul" data-k="">+ Ajouter un bulletin</button></section>' +
       '<section class="card"><div class="ct">Données</div><p class="small muted">Tout est stocké uniquement dans ce navigateur, sur cet appareil. Exporte régulièrement pour garder une sauvegarde.</p><div class="btns"><button class="btn" data-act="loadDemo">Charger les données de démo</button><button class="btn danger" style="width:auto" data-act="resetAll">Tout effacer</button></div></section>' +
-      '<section class="card"><div class="ct">Sauvegarde</div><div class="btns"><button class="btn" data-act="exportJSON">Exporter (JSON)</button><button class="btn" data-act="exportCSV">Exporter (CSV)</button><label class="btn">Importer (JSON)<input type="file" accept=".json,application/json" data-act="import" hidden></label></div><small class="muted">L\'import remplace les lignes ayant le même identifiant et ajoute les autres.</small><textarea id="exportBox" hidden readonly></textarea></section>';
+      '<section class="card"><div class="ct">Sauvegarde</div><div class="btns"><button class="btn" data-act="paste">Coller des interventions</button><button class="btn" data-act="exportJSON">Exporter (JSON)</button><button class="btn" data-act="exportCSV">Exporter (CSV)</button><label class="btn">Importer (JSON)<input type="file" accept=".json,application/json" data-act="import" hidden></label></div><small class="muted">L\'import remplace les lignes ayant le même identifiant et ajoute les autres.</small><textarea id="exportBox" hidden readonly></textarea></section>';
   }
 
   // ---------- Statistiques ----------
@@ -450,12 +453,15 @@
   const trCsv = line => L.LANG === 'fr' ? line : line.split(';').map(c => /^".*"$/.test(c) ? '"' + t(c.slice(1, -1).replace(/""/g, '"')).replace(/"/g, '""') + '"' : t(c)).join(';');
   const b0 = (b, k) => b && b[k] !== undefined && b[k] !== '' ? +b[k] : null;
 
-  const FRAIS_ACTS = new Set(['ndfAdd', 'aboAdd', 'ndfOpen', 'ndfBack', 'lgAdd', 'lgEdit', 'lgFac', 'ndfPdf', 'ndfXlsx', 'ndfRem', 'ndfUnrem', 'ndfDel', 'docF', 'docOpen', 'docAdd']);
+  const FRAIS_ACTS = new Set(['bulDl', 'bulAll', 'ndfAdd', 'aboAdd', 'ndfOpen', 'ndfBack', 'lgAdd', 'lgEdit', 'lgFac', 'ndfPdf', 'ndfXlsx', 'ndfRem', 'ndfUnrem', 'ndfDel', 'docF', 'docOpen', 'docAdd']);
   // ================= Notes de frais, documents, demandes de congé =================
   const CAT = { client: 'Repas clientèle – prospection', mission: 'Frais de mission (repas interne, déplacement)', autre: 'Autres frais professionnels' };
   const CAT_S = { client: 'Repas client', mission: 'Mission', autre: 'Autres frais' };
   const SLOTS = { client: [14, 15, 16, 17, 18], mission: [20, 21, 22, 23, 24, 25, 26, 27, 28, 29], autre: [31, 32] };
-  const KIND = { facture: 'Facture', ndf: 'Note de frais', conge: 'Demande de congé', autre: 'Autre' };
+  const KIND = { facture: 'Facture', ndf: 'Note de frais', conge: 'Demande de congé', bulletin: 'Bulletin de paie', autre: 'Autre' };
+  const bulDoc = m => m ? arr(S.docs || {}).find(d => d.kind === 'bulletin' && d.mois === m) : null;
+  async function dlDoc(d) { try { const b = await fetchAsset(d.asset); await offerFile(d.fileName || (d.title + ((d.contentType || '').includes('pdf') ? '.pdf' : '.jpg')), new Blob([b], { type: d.contentType }), d.contentType); } catch (e) { toast(e.message, true); } }
+
   const LIB = { pdf: ['https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'PDFLib'], pdfw: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', 'pdfjsWorker'], pdfjs: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib'] };
   const libP = {};
   function lib(k) {
@@ -837,7 +843,7 @@
     const k = ui.docFilter || 'all', q = (ui.docQ || '').toLowerCase();
     const list = all.filter(d => (k === 'all' || d.kind === k) && (!q || (d.title + ' ' + (d.fileName || '')).toLowerCase().includes(q)));
     const chip = (kk, l) => '<button class="chip ' + (k === kk ? 'on' : '') + '" data-act="docF" data-k="' + kk + '">' + l + ' <small>' + (kk === 'all' ? all.length : all.filter(d => d.kind === kk).length) + '</small></button>';
-    let html = '<div class="chips">' + chip('all', 'Tout') + chip('facture', 'Factures') + chip('ndf', 'Notes de frais') + chip('conge', 'Congés') + chip('autre', 'Autres') + '</div>';
+    let html = '<div class="chips">' + chip('all', 'Tout') + chip('facture', 'Factures') + chip('ndf', 'Notes de frais') + chip('conge', 'Congés') + chip('bulletin', 'Bulletins') + chip('autre', 'Autres') + '</div>';
     html += '<div class="g2" style="align-items:end"><label class="fld" style="margin:0"><span>Rechercher</span><input data-act="docQ" value="' + esc(ui.docQ || '') + '" placeholder="facture, congé…"></label><button class="btn" data-act="docAdd">+ Ajouter</button></div>';
     // congés sans demande
     const sans = arr(S.conges).filter(c => (c.kind === 'cp' || c.kind === 'special') && !(c.demande && S.docs[c.demande])).sort((a, b) => a.from < b.from ? -1 : 1);
@@ -845,7 +851,7 @@
     html += '<div class="muted small">' + list.length + ' document' + (list.length > 1 ? 's' : '') + '</div>';
     for (const d of list) {
       const link = d.kind === 'facture' && d.ndf && S.ndf[d.ndf] ? 'Note de ' + moisNom(S.ndf[d.ndf].mois).toLowerCase() : d.kind === 'conge' ? ((d.congeIds || []).length + ' congé' + ((d.congeIds || []).length > 1 ? 's' : '') + ' lié' + ((d.congeIds || []).length > 1 ? 's' : '')) : '';
-      html += '<button class="row" data-act="docOpen" data-k="' + esc(d.id) + '"><span class="tag ' + ({ facture: 't-hs', ndf: 't-pr', conge: 't-cg' }[d.kind] || 't-oth') + '">' + esc(KIND[d.kind] || 'Autre') + '</span><span class="rm"><b>' + esc(d.title || d.fileName) + '</b><small>' + esc(dFr(d.date)) + (d.size ? ' · ' + esc(fmtSize(d.size)) : '') + (link ? ' · ' + esc(link) : '') + '</small></span><span class="rv">' + ((d.contentType || '').includes('pdf') ? 'PDF' : 'Image') + '</span></button>';
+      html += '<button class="row" data-act="docOpen" data-k="' + esc(d.id) + '"><span class="tag ' + ({ facture: 't-hs', ndf: 't-pr', conge: 't-cg', bulletin: 't-astreinte' }[d.kind] || 't-oth') + '">' + esc(KIND[d.kind] || 'Autre') + '</span><span class="rm"><b>' + esc(d.title || d.fileName) + '</b><small>' + esc(dFr(d.date)) + (d.size ? ' · ' + esc(fmtSize(d.size)) : '') + (link ? ' · ' + esc(link) : '') + '</small></span><span class="rv">' + ((d.contentType || '').includes('pdf') ? 'PDF' : 'Image') + '</span></button>';
     }
     return html;
   }
@@ -865,11 +871,12 @@
         toast('Document supprimé');
       });
     f.querySelector('#docView').onclick = () => openViewer({ docId: id });
-    f.querySelector('#docDl').onclick = async () => { try { const b = await fetchAsset(d.asset); await offerFile(d.fileName || (d.title + (d.contentType.includes('pdf') ? '.pdf' : '.jpg')), new Blob([b], { type: d.contentType }), d.contentType); } catch (e) { toast(e.message, true); } };
+    f.querySelector('#docDl').onclick = () => dlDoc(d);
   }
   async function addDoc() {
     const file = await pickFile(); if (!file) return;
     const kind = ui.docFilter && ui.docFilter !== 'all' ? ui.docFilter : 'autre';
+    if (kind === 'bulletin') { try { const mm = await importBulletin(file, ''); if (mm) render(); } catch (e) { toast(e.message, true); } return; }
     try { toast('Envoi du fichier…'); const id = await uploadDoc(file, { kind, title: file.name.replace(/\.[^.]+$/, '') }); toast('Document ajouté'); openDoc(id); } catch (e) { toast(e.message, true); }
   }
 
@@ -915,6 +922,8 @@
       else if (a === 'ndfUnrem') { const nn = Object.assign({}, n, { statut: 'brouillon' }); delete nn.remise; delete nn.id; await write('ndf', id, nn); }
       else if (a === 'ndfDel') { if (await ask('Supprimer cette note de frais ? Les factures restent dans Docs.', 'Supprimer')) { await write('ndf', id, null); ui.ndfOpen = null; render(); } }
       else if (a === 'docF') { ui.docFilter = k; render(); }
+      else if (a === 'bulDl') { const d = S.docs[k]; if (d) dlDoc(d); }
+      else if (a === 'bulAll') { ui.view = 'docs'; ui.docFilter = 'bulletin'; ui.docQ = ''; saveUI(); render(); $('#view').scrollTop = 0; }
       else if (a === 'docOpen') openDoc(k);
       else if (a === 'docAdd') addDoc();
       else return false;
@@ -928,6 +937,334 @@
   }
 
   // ---------- Interactions ----------
+  // ===================== Pointage, rappels, collage d'interventions =====================
+  const NOTIF_DEF = { pointage: true, astreinte: true, astreinteWE: true, bulletin: true, finMois: true, hsDaily: true };
+  const HOR_DEF = { arrivee: '09:30', pause: '12:00', reprise: '14:00', depart: '18:00', soir: '19:30' };
+  const notifOn = k => Object.assign({}, NOTIF_DEF, cfg().notif || {})[k] !== false;
+  const hor = () => Object.assign({}, HOR_DEF, cfg().horaires || {});
+  const jourMin = () => Math.round((+cfg().jourH || 7) * 60);
+  const nowHM = () => { const d = new Date(); return L.pad(d.getHours()) + ':' + L.pad(d.getMinutes()); };
+  const PT_LBL = { in: 'Arrivée', pause: 'Pause', wc: 'Pause WC', back: 'Reprise', out: 'Départ' };
+
+  // État et totaux d'une journée de pointage
+  function ptCalc(p, live) {
+    const ev = (p && p.ev ? p.ev.slice() : []).filter(e => e.t).sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
+    let st = 'none', since = null, work = 0, pause = 0, wc = 0, nwc = 0, first = null, last = null;
+    const add = (s, a, b) => { const d = Math.max(0, L.toMin(b) - L.toMin(a)); if (s === 'work') work += d; else if (s === 'pause') pause += d; else if (s === 'wc') wc += d; };
+    for (const e of ev) {
+      if (since && st !== 'out' && st !== 'none') add(st, since, e.t);
+      if (e.k === 'in' || e.k === 'back') { st = 'work'; if (!first) first = e.t; }
+      else if (e.k === 'pause') st = 'pause';
+      else if (e.k === 'wc') { st = 'wc'; nwc++; }
+      else if (e.k === 'out') { st = 'out'; last = e.t; }
+      since = e.t;
+    }
+    if (live && since && st !== 'out' && st !== 'none') add(st, since, nowHM());
+    return { ev, st, since, work, pause, wc, nwc, first, last };
+  }
+  const workDay = iso => { const w = L.dow(iso); return w > 0 && w < 6 && !L.ferie(iso) && !congeOn(iso); };
+  function congeOn(iso) { return arr(S.conges).some(c => iso >= c.from && iso <= (c.to || c.from) && !c.demi); }
+  async function ptPush(k) {
+    const day = L.todayISO(), p = Object.assign({ ev: [] }, (S.pointage || {})[day] || {});
+    p.ev = p.ev.concat([{ k, t: nowHM() }]);
+    S.pointage = S.pointage || {}; S.pointage[day] = p;
+    const ok = await write('pointage', day, p);
+    if (ok !== false) toast(PT_LBL[k] + ' pointée à ' + p.ev[p.ev.length - 1].t.replace(':', 'h'));
+    render();
+  }
+
+  function ptCard() {
+    const day = L.todayISO(), p = (S.pointage || {})[day], c = ptCalc(p, true), h = hor();
+    const big = (k, lab, cls) => '<button class="btn ptb ' + (cls || '') + '" data-act="pt" data-k="' + k + '">' + esc(lab) + '</button>';
+    let state = '', btns = '';
+    if (c.st === 'none') { state = 'Pas encore pointé aujourd\'hui'; btns = big('in', 'Arrivée', 'pri'); }
+    else if (c.st === 'work') { state = 'Au travail depuis ' + c.since.replace(':', 'h'); btns = big('pause', 'Pause') + big('wc', 'WC') + big('out', 'Départ', 'pri'); }
+    else if (c.st === 'pause' || c.st === 'wc') { state = (c.st === 'wc' ? 'Pause WC' : 'En pause') + ' depuis ' + c.since.replace(':', 'h') + ' (' + L.fmtMin(L.toMin(nowHM()) - L.toMin(c.since)) + ')'; btns = big('back', 'Reprise', 'pri'); }
+    else { state = 'Journée terminée à ' + c.last.replace(':', 'h'); btns = big('back', 'Je reprends'); }
+    const tl = c.ev.length ? '<div class="ptl">' + c.ev.map(e => '<span class="pte pt-' + e.k + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '';
+    const over = c.st === 'out' ? c.work - jourMin() : 0;
+    const sug = over >= 15 && !(p && p.hs) ? '<div class="ptsug"><b>' + esc(L.fmtMin(c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(over)) + ' de plus que ta journée de ' + esc(L.fmtMin(jourMin())) + '. Créer une heure sup ?<div class="btns"><button class="btn sm pri" data-act="ptHS">Créer l\'heure sup</button><button class="btn sm" data-act="ptHSno">Ignorer</button></div></div>' : '';
+    return '<section class="card pt"><div class="ct">Pointage · aujourd\'hui<span class="ctr"><button class="lnk" data-act="ptEdit" data-k="' + day + '">Modifier</button><button class="lnk" data-act="ptHist">Historique</button></span></div>' +
+      '<div class="pts">' + esc(state) + '</div><div class="ptbs">' + btns + '</div>' + tl +
+      (c.ev.length ? '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(c.work)) + stat('Pauses', L.fmtMin(c.pause)) + stat('WC', L.fmtMin(c.wc), c.nwc ? c.nwc + ' fois' : '') + '</div>' : '') + sug + '</section>';
+  }
+
+  function ptEdit(day) {
+    const p = (S.pointage || {})[day] || { ev: [] };
+    const opts = v => Object.keys(PT_LBL).map(k => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(PT_LBL[k]) + '</option>').join('');
+    const rowsH = ev => ev.map((e, i) => '<div class="pl"><select name="k' + i + '">' + opts(e.k) + '</select><input type="time" name="t' + i + '" value="' + esc(e.t) + '"><button type="button" class="x" data-rm="' + i + '" aria-label="Retirer">×</button></div>').join('');
+    const f = openSheet('Pointage du ' + L.dayMonth(day),
+      fld('Date', '<input type="date" name="date" value="' + esc(day) + '">') +
+      '<div class="fld"><span>Pointages</span><div id="ptRows">' + rowsH(p.ev.length ? p.ev : [{ k: 'in', t: '' }]) + '</div><button type="button" class="btn sm" id="ptAdd">+ Ajouter un pointage</button></div>' +
+      fld('Note', '<input name="note" value="' + esc(p.note || '') + '">'),
+      async form => {
+        const ev = []; for (let i = 0; i < 40; i++) { if (!form.elements['k' + i]) break; const t = form.elements['t' + i].value; if (t) ev.push({ k: form.elements['k' + i].value, t }); }
+        const d2 = fv(form, 'date') || day; const obj = Object.assign({}, p, { ev, note: fv(form, 'note') }); delete obj.id;
+        if (d2 !== day && (S.pointage || {})[day]) await write('pointage', day, null);
+        const ok = await write('pointage', d2, obj); if (ok) toast('Pointage enregistré'); return ok !== false;
+      }, (S.pointage || {})[day] ? () => write('pointage', day, null) : null);
+    const read = () => { const ev = []; for (let i = 0; i < 40; i++) { if (!f.elements['k' + i]) break; ev.push({ k: f.elements['k' + i].value, t: f.elements['t' + i].value }); } return ev; };
+    f.querySelector('#ptAdd').onclick = () => { const ev = read(); ev.push({ k: 'out', t: '' }); f.querySelector('#ptRows').innerHTML = rowsH(ev); };
+    f.querySelector('#ptRows').onclick = ev => { const b = ev.target.closest('[data-rm]'); if (!b) return; const e = read(); e.splice(+b.dataset.rm, 1); f.querySelector('#ptRows').innerHTML = rowsH(e.length ? e : [{ k: 'in', t: '' }]); };
+  }
+
+  function ptHist() {
+    const days = Object.keys(S.pointage || {}).sort().reverse().slice(0, 62);
+    let wk = 0; const ws = L.weekStart(L.todayISO());
+    for (const d of days) if (d >= ws) wk += ptCalc(S.pointage[d], d === L.todayISO()).work;
+    const body = '<div class="muted small">Cette semaine : ' + esc(L.fmtMin(wk)) + ' travaillées</div>' + (days.length ? days.map(d => {
+      const c = ptCalc(S.pointage[d], d === L.todayISO());
+      return '<button type="button" class="row" data-ptday="' + d + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + esc((c.first || '–').replace(':', 'h') + ' → ' + (c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(c.pause) + (c.wc ? ' · WC ' + L.fmtMin(c.wc) : '')) + '</small></span><span class="rv"><b>' + esc(L.fmtMin(c.work)) + '</b></span></button>';
+    }).join('') : '<p class="muted">Aucun pointage pour l\'instant.</p>');
+    const f = openSheet('Historique du pointage', body, async () => true);
+    f.querySelector('button[value=save]').hidden = true;
+    f.onclick = ev => { const b = ev.target.closest('[data-ptday]'); if (b) { closeSheet(); ptEdit(b.dataset.ptday); } };
+  }
+
+  // ---------- Rappels dans l'appli ----------
+  const dismissed = k => { try { return localStorage.getItem('ocx-' + k) === L.todayISO(); } catch (e) { return false; } };
+  function nthWorkday(m, n) { let d = m + '-01', c = 0; for (let i = 0; i < 31; i++) { if (L.dow(d) > 0 && L.dow(d) < 6 && !L.ferie(d)) { c++; if (c === n) return d; } d = L.addDays(d, 1); } return d; }
+  function reminders() {
+    const out = [], t = L.todayISO(), now = nowHM(), h = hor(), c = cfg();
+    const p = ptCalc((S.pointage || {})[t], true);
+    const { dayMap } = derived();
+    if (notifOn('pointage') && workDay(t)) {
+      if (p.st === 'none' && now >= h.arrivee) out.push(['pt-in', 'Tu n\'as pas encore pointé ton arrivée.', '<button class="btn sm pri" data-act="pt" data-k="in">Arrivée</button>']);
+      else if (p.st === 'work' && now >= h.depart && L.toMin(now) - L.toMin(h.depart) >= 30) out.push(['pt-out', 'Pense à pointer ton départ.', '<button class="btn sm pri" data-act="pt" data-k="out">Départ</button>']);
+      else if (p.st === 'pause' && L.toMin(now) - L.toMin(p.since) >= 150) out.push(['pt-back', 'Toujours en pause ? Pense à pointer ta reprise.', '<button class="btn sm pri" data-act="pt" data-k="back">Reprise</button>']);
+    }
+    if (notifOn('astreinte') && dayMap[t] === c.moi && (workDay(t) || notifOn('astreinteWE'))) out.push(['ast', '📞 C\'est toi qui as le téléphone d\'astreinte aujourd\'hui.', '']);
+    if (notifOn('bulletin')) {
+      const pm = L.addMonths(L.monthOf(t), -1), b = S.bulletins[pm];
+      if (t >= nthWorkday(L.monthOf(t), +c.bulletinJour || 5) && (!b || b.netPaye == null || b.netPaye === '')) out.push(['bul', 'Ton bulletin de ' + L.monthLabel(pm) + ' devrait être arrivé : importe-le.', '<button class="btn sm pri" data-act="editBul" data-k="' + pm + '">Importer</button>']);
+    }
+    if (notifOn('finMois')) {
+      const end = L.addDays(L.addMonths(L.monthOf(t), 1) + '-01', -1);
+      if ((new Date(end) - new Date(t)) / 864e5 <= 5) out.push(['fin', 'Fin du mois : des notes de frais ou des congés à saisir ?', '<button class="btn sm" data-act="goFrais">Frais</button><button class="btn sm" data-act="newForm" data-k="conge">Congé</button>']);
+    }
+    if (notifOn('hsDaily') && now >= h.soir && (workDay(t) || dayMap[t] === c.moi)) {
+      const has = arr(S.entries).some(e => e.date === t);
+      if (!has) out.push(['hs', 'Des heures sup ou une intervention d\'astreinte aujourd\'hui ?', '<button class="btn sm" data-act="newForm" data-k="hs">+ Heure sup</button><button class="btn sm" data-act="newForm" data-k="astreinte">+ Intervention</button>']);
+    }
+    return out.filter(r => !dismissed(r[0]));
+  }
+  function remindersHTML() {
+    const r = reminders(); if (!r.length) return '';
+    return r.map(([k, msg, btns]) => '<section class="card rmd"><button class="x" data-act="rmdX" data-k="' + k + '" aria-label="Masquer">×</button><div>' + esc(msg) + '</div>' + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</section>').join('');
+  }
+
+  // ---------- Fichier agenda (.ics) ----------
+  function buildICS() {
+    const c = cfg(), h = hor(), td = L.todayISO(), L2 = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Overclock//FR', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Overclock'];
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+    const dt = (d, hm) => d.replace(/-/g, '') + 'T' + hm.replace(':', '') + '00';
+    const icsEsc = s => String(s).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+    const ev = (uid, d, hm, title, rrule, extra) => {
+      title = t(title);
+      L2.push('BEGIN:VEVENT', 'UID:' + uid + '@overclock', 'DTSTAMP:' + stamp, 'DTSTART:' + dt(d, hm), 'DURATION:PT5M', 'SUMMARY:' + icsEsc(title), 'TRANSP:TRANSPARENT');
+      if (rrule) L2.push('RRULE:' + rrule); if (extra) L2.push(...extra);
+      L2.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(title), 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+    };
+    // jours fériés exclus des rappels de semaine
+    const ex = []; for (let y = +td.slice(0, 4); y <= +td.slice(0, 4) + 2; y++) for (const d of Object.keys(L.feries(y))) if (d >= td && L.dow(d) > 0 && L.dow(d) < 6) ex.push(d);
+    const start = td, wk = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+    const exd = hm => ex.length ? ['EXDATE:' + ex.map(d => dt(d, hm)).join(',')] : null;
+    let n = 0;
+    if (notifOn('pointage')) {
+      for (const [k, hm, lab] of [['in', h.arrivee, 'Pointer ton arrivée'], ['pause', h.pause, 'Pointer ta pause'], ['back', h.reprise, 'Pointer ta reprise'], ['out', h.depart, 'Pointer ton départ']]) { ev('pt-' + k, start, hm, '⏱ ' + lab, wk, exd(hm)); n++; }
+    }
+    if (notifOn('hsDaily')) { ev('hs-daily', start, h.soir, 'Heures sup ou intervention d\'astreinte aujourd\'hui ?', wk, exd(h.soir)); n++; }
+    if (notifOn('bulletin')) { ev('bulletin', start, '10:00', 'Importer ton bulletin de paie dans Overclock', 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=' + (+c.bulletinJour || 5)); n++; }
+    if (notifOn('finMois')) { ev('fin-mois', start, '10:00', 'Fin du mois : notes de frais et congés à saisir ?', 'FREQ=MONTHLY;BYMONTHDAY=-5'); n++; }
+    if (notifOn('astreinte')) {
+      const { dayMap } = derived(); const lim = L.addDays(td, 200);
+      for (const d of Object.keys(dayMap).sort()) if (d >= td && d <= lim && dayMap[d] === c.moi && (notifOn('astreinteWE') || (L.dow(d) > 0 && L.dow(d) < 6))) { ev('ast-' + d, d, '08:30', '📞 Astreinte : c\'est toi aujourd\'hui', null); n++; }
+    }
+    L2.push('END:VCALENDAR');
+    return { text: L2.join('\r\n') + '\r\n', n };
+  }
+  async function downloadICS() {
+    const { text, n } = buildICS();
+    if (!n) return toast('Tous les rappels sont désactivés', true);
+    await offerFile('overclock-rappels.ics', text, 'text/calendar');
+  }
+
+  function notifCard() {
+    const c = cfg(), h = hor(), n = Object.assign({}, NOTIF_DEF, c.notif || {});
+    const tg = (k, lab, sub) => '<label class="tgl"><input type="checkbox" data-notif="' + k + '"' + (n[k] ? ' checked' : '') + '><span><b>' + esc(lab) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></label>';
+    const tm = (k, lab) => '<label class="fld"><span>' + esc(lab) + '</span><input type="time" data-hor="' + k + '" value="' + esc(h[k]) + '"></label>';
+    return '<section class="card"><div class="ct">Pointage et rappels</div>' +
+      tg('pointage', 'Pointage', 'Arrivée, pause, reprise et départ') +
+      tg('astreinte', 'Astreinte du jour', 'Quand c\'est toi qui as le téléphone') + tg('astreinteWE', 'Astreinte le week-end aussi', '') +
+      tg('hsDaily', 'Heures sup et interventions', 'Chaque soir, si rien n\'est saisi') +
+      tg('bulletin', 'Bulletin de paie', 'Vers le ' + (+c.bulletinJour || 5) + 'e jour ouvré du mois') +
+      tg('finMois', 'Fin du mois', 'Notes de frais et congés, 5 jours avant la fin du mois') +
+      '<div class="g2">' + tm('arrivee', 'Arrivée') + tm('pause', 'Pause') + '</div><div class="g2">' + tm('reprise', 'Reprise') + tm('depart', 'Départ') + '</div>' +
+      '<div class="g2">' + tm('soir', 'Rappel du soir') + '<label class="fld"><span>Journée de travail (h)</span><input type="number" step="0.25" data-cfg="jourH" value="' + esc(c.jourH || 7) + '"></label></div>' +
+      '<label class="fld"><span>Bulletin : jour ouvré du mois</span><input type="number" min="1" max="15" data-cfg="bulletinJour" value="' + esc(c.bulletinJour || 5) + '"></label>' +
+      '<button class="btn pri" data-act="ics">Télécharger mes rappels (agenda .ics)</button>' +
+      '<p class="muted small">Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock » : les rappels sonnent même appli fermée. Après un changement de réglage, supprime ce calendrier et réimporte le fichier. Dans l\'appli, les rappels s\'affichent aussi en haut de l\'accueil.</p></section>';
+  }
+
+  // ---------- Coller des interventions d'astreinte ----------
+  function parseInterventions(txt) {
+    const lines = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean); if (!lines.length) return [];
+    const sep = lines[0].includes('\t') ? '\t' : lines[0].includes(';') ? ';' : null;
+    const split = l => sep ? l.split(sep).map(x => x.trim()) : l.split(/\s{2,}/).map(x => x.trim());
+    const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    let head = null; const first = split(lines[0]).map(norm);
+    if (first.some(x => /^date/.test(x)) && first.some(x => /debut|fin|heure|temps|compt/.test(x))) { head = first; lines.shift(); }
+    const col = re => head ? head.findIndex(h => re.test(h)) : -1;
+    const H = head ? { date: col(/^date/), deb: col(/debut|start/), fin: col(/^fin|heure fin|end/), eff: col(/effectif|temps reel|temps passe|reel/), compt: col(/compt/), client: col(/client|site/), contact: col(/contact/), tel: col(/tel/), coll: col(/collegue/), collH: col(/ses heures/), desc: col(/desc|detail|probleme|intervention/), statut: col(/statut/), prio: col(/priorit/) } : null;
+    const toISO = s => { let m; if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + L.pad(+m[2]) + '-' + L.pad(+m[1]); if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[0]; return null; };
+    const toHM = s => { const m = s && s.match(/^(\d{1,2})[:hH](\d{2})?$/); return m ? L.pad(+m[1]) + ':' + (m[2] || '00') : null; };
+    const out = [];
+    for (const l of lines) {
+      const c = split(l); let r = { date: null, deb: null, fin: null, eff: null, compt: null, client: '', contact: '', tel: '', coll: '', collH: '', desc: '', statut: 'Terminé', prio: 'Moyen' };
+      if (H) {
+        const g = k => H[k] >= 0 ? (c[H[k]] || '') : '';
+        r.date = toISO(g('date')); r.deb = toHM(g('deb')); r.fin = toHM(g('fin')); r.eff = parseDur(g('eff')); const cp = g('compt'); r.compt = cp ? (parseDur(cp) ?? null) : null;
+        Object.assign(r, { client: g('client'), contact: g('contact'), tel: g('tel'), coll: g('coll'), collH: g('collH'), desc: g('desc'), statut: g('statut') || 'Terminé', prio: g('prio') || 'Moyen' });
+      } else {
+        const rest = [];
+        for (const x of c) {
+          if (!r.date && toISO(x)) r.date = toISO(x);
+          else if (!r.deb && toHM(x)) r.deb = toHM(x);
+          else if (!r.fin && toHM(x)) r.fin = toHM(x);
+          else if (r.eff == null && /^\d+\s*(h|min)/i.test(x)) r.eff = parseDur(x);
+          else if (r.compt == null && /^\d+([.,]\d+)?$/.test(x)) r.compt = parseDur(x);
+          else rest.push(x);
+        }
+        rest.sort((a, b) => b.length - a.length); r.desc = rest.shift() || ''; r.client = rest.join(' · ');
+      }
+      if (!r.date) continue;
+      const pl = r.deb ? [[r.deb, r.fin || '']] : [];
+      const eff = r.eff ?? (r.deb && r.fin ? L.plagesMin(pl) : null);
+      const compt = r.compt ?? (eff ? Math.max(60, Math.ceil(eff / 60) * 60) : null);
+      if (!compt) continue;
+      out.push({ type: 'astreinte', date: r.date, plages: pl, effMin: eff, duree: compt, statut: r.statut, prio: r.prio, client: r.client, contact: r.contact, tel: r.tel, collegue: r.coll, collH: r.collH, desc: r.desc, paie: L.monthOf(r.date), source: 'collage' });
+    }
+    return out;
+  }
+  function openPaste() {
+    const f = openSheet('Coller des interventions d\'astreinte',
+      '<p class="muted small">Copie les lignes depuis ton tableur (Excel, Sheets…) et colle-les ici, avec ou sans la ligne de titres. Colonnes reconnues : date, heure de début, heure de fin, temps réel, heures comptées, client, contact, téléphone, collègue, description, statut, priorité. Sans titres : la date, les deux heures et la durée sont détectées toutes seules.</p>' +
+      '<textarea name="txt" rows="8" placeholder="Date&#9;Début&#9;Fin&#9;Temps réel&#9;Heures comptées&#9;Client&#9;Description"></textarea><div id="pvw"></div>',
+      async form => {
+        const rows = parseInterventions(fv(form, 'txt')); if (!rows.length) { toast('Aucune ligne reconnue', true); return false; }
+        if (!await ask('Importer ' + rows.length + ' intervention' + (rows.length > 1 ? 's' : '') + ' ?', 'Importer')) return false;
+        let n = 0; for (const r of rows) { const ok = await write('entries', newId('a'), r); if (ok !== false) n++; }
+        toast(n + ' intervention' + (n > 1 ? 's' : '') + ' importée' + (n > 1 ? 's' : '')); return true;
+      });
+    const pv = () => { const rows = parseInterventions(f.elements.txt.value); f.querySelector('#pvw').innerHTML = rows.length ? '<div class="muted small">' + rows.length + ' ligne' + (rows.length > 1 ? 's' : '') + ' reconnue' + (rows.length > 1 ? 's' : '') + '</div>' + rows.slice(0, 8).map(r => '<div class="row"><span class="rm"><b>' + esc(L.dayMonth(r.date) + ' ' + (r.plages[0] ? L.fmtPlage(r.plages[0]) : '')) + '</b><small>' + esc((r.client ? r.client + ' · ' : '') + (r.desc || '').slice(0, 80)) + '</small></span><span class="rv"><b>' + esc(L.fmtMin(r.duree)) + '</b><small>' + esc(r.effMin ? 'réel ' + L.fmtMin(r.effMin) : '') + '</small></span></div>').join('') : ''; };
+    f.elements.txt.addEventListener('input', pv);
+  }
+
+  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'rmdX', 'ics', 'newForm', 'paste']);
+  async function pointAction(a, k) {
+    const day = L.todayISO();
+    if (a === 'pt') return ptPush(k);
+    if (a === 'ptEdit') return ptEdit(k || day);
+    if (a === 'ptHist') return ptHist();
+    if (a === 'ptHS' || a === 'ptHSno') {
+      const p = Object.assign({}, (S.pointage || {})[day] || {}); delete p.id; p.hs = a === 'ptHS' ? 'cree' : 'ignore';
+      await write('pointage', day, p);
+      if (a === 'ptHS') { const c = ptCalc(p), over = c.work - jourMin(); const from = L.toMin(c.last) - over; formHS(null, { date: day, plages: [[L.pad(Math.floor(from / 60)) + ':' + L.pad(from % 60), c.last]], duree: over, desc: t('Dépassement de la journée (pointage)') }); }
+      return;
+    }
+    if (a === 'rmdX') { try { localStorage.setItem('ocx-' + k, L.todayISO()); } catch (e) { } return render(); }
+    if (a === 'ics') return downloadICS();
+    if (a === 'paste') return openPaste();
+    if (a === 'newForm') { if (k === 'hs') return formHS(null, null); if (k === 'astreinte') return formAst(null, null); if (k === 'conge') return formConge(null, null); }
+  }
+  function notifChange(t) {
+    if (t.dataset.notif) { saveCfg({ notif: Object.assign({}, NOTIF_DEF, cfg().notif || {}, { [t.dataset.notif]: t.checked }) }); return true; }
+    if (t.dataset.hor) { if (t.value) saveCfg({ horaires: Object.assign({}, hor(), { [t.dataset.hor]: t.value }) }); return true; }
+    return false;
+  }
+  setInterval(() => { if (ui.view === 'home' && !$('#sheet').open && !$('#ask').open && document.visibilityState === 'visible') render(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ui.view === 'home' && !$('#sheet').open) render(); });
+
+  // ===================== Tutoriel et assistant de démarrage =====================
+  const TUTO_KEY = 'overclock-tuto', WIZ_KEY = 'overclock-wizard';
+  const TUTO = [
+    ['👋 Bienvenue dans Overclock', 'Overclock suit tes heures sup, tes astreintes, tes congés, ton pointage et tes notes de frais. Les données affichées sont fictives : explore librement. Tout reste dans ce navigateur, sur cet appareil.'],
+    ['⏱ Pointage', 'Sur l\'accueil, pointe ton arrivée, tes pauses (WC compris), ta reprise et ton départ en un geste. Si ta journée dépasse sa durée normale, l\'appli te propose de créer l\'heure sup déjà remplie.'],
+    ['➕ Heures sup et astreintes', 'Le bouton + ajoute une heure sup, une intervention d\'astreinte, un congé ou une prime. Les majorations sont calculées par semaine : 25 % pour les 8 premières heures au-delà de 35 h, 50 % ensuite. Tes anciennes interventions se collent depuis un tableur (Saisies → Astreintes).'],
+    ['📄 Bulletins de paie', 'Importe tes bulletins en PDF : l\'appli essaie de lire le mois et les montants (brut, heures sup, primes, net, impôt…). Si ton bulletin n\'est pas reconnu, saisis les chiffres à la main. Le récap compare ensuite le calculé et le payé.'],
+    ['🏖 Congés, frais et documents', 'Les congés sont décomptés en jours ouvrables (vendredi = 2 jours, réglable). Les notes de frais se préparent mois par mois avec leurs factures, puis s\'impriment en PDF. Tout est rangé dans Docs.'],
+    ['🔔 Rappels', 'Les rappels (pointage, astreinte du jour, bulletin, fin de mois, heures sup du soir) s\'affichent en haut de l\'accueil. Pour les recevoir sur ton téléphone même appli fermée, télécharge le fichier agenda dans Réglages → Pointage et rappels. Chaque rappel se désactive séparément.'],
+    ['🚀 À toi de jouer', 'Quand tu as fait le tour, efface la démo : un assistant t\'aide à entrer ton salaire, tes primes, tes bulletins et tes interventions. Tu peux revoir ce tutoriel dans Réglages → Aide.']
+  ];
+  function openTuto(i) {
+    i = i || 0; const [title, txt] = TUTO[i], last = i === TUTO.length - 1;
+    let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { }
+    const f = openSheet(title,
+      '<p class="tuto">' + esc(txt) + '</p><div class="dots">' + TUTO.map((_, k) => '<span class="' + (k === i ? 'on' : '') + '"></span>').join('') + '</div>' +
+      '<div class="btns">' + (i ? '<button type="button" class="btn" id="tPrev">‹ Précédent</button>' : '') + (last ? (cfg().demo ? '<button type="button" class="btn pri" id="tStart">Effacer la démo et commencer</button>' : '') + '<button type="button" class="btn" id="tEnd">Terminer</button>' : '<button type="button" class="btn pri" id="tNext">Suivant ›</button>') + '</div>' +
+      '<label class="chk" style="margin-top:14px"><input type="checkbox" id="tOff"' + (off ? ' checked' : '') + '> Ne plus afficher au démarrage</label>',
+      async () => true);
+    f.querySelector('button[value=save]').hidden = true;
+    const q = s => f.querySelector(s);
+    q('#tOff').onchange = e => { try { localStorage.setItem(TUTO_KEY, e.target.checked ? 'off' : 'on'); } catch (x) { } };
+    if (q('#tPrev')) q('#tPrev').onclick = () => { closeSheet(); openTuto(i - 1); };
+    if (q('#tNext')) q('#tNext').onclick = () => { closeSheet(); openTuto(i + 1); };
+    if (q('#tEnd')) q('#tEnd').onclick = () => closeSheet();
+    if (q('#tStart')) q('#tStart').onclick = () => { closeSheet(); resetAll(); };
+  }
+
+  // Assistant de démarrage : une étape par écran, reprise possible depuis Réglages → Aide
+  const WIZ_N = 6;
+  function openWizard(step) {
+    step = Math.max(0, Math.min(WIZ_N - 1, step || 0));
+    try { localStorage.setItem(WIZ_KEY, String(step)); } catch (e) { }
+    const c = Object.assign({ jourH: 7 }, cfg()), h = (k, lab, type, extra) => fld(lab, '<input name="' + k + '" type="' + (type || 'text') + '"' + (extra || '') + ' value="' + esc(c[k] ?? '') + '">');
+    const sal = (c.salaires || []).slice(-1)[0] || { from: c.entree, brut: '' };
+    const titles = ['Toi et ton contrat', 'Rémunération', 'Primes de l\'année', 'Astreinte', 'Bulletins de paie', 'Interventions d\'astreinte'];
+    let body = '<div class="muted small">Étape ' + (step + 1) + ' sur ' + WIZ_N + '</div>';
+    if (step === 0) body += '<div class="g2">' + h('prenom', 'Prénom') + h('nom', 'Nom') + '</div>' + h('entreprise', 'Entreprise') + fld('Date d\'entrée', '<input type="date" name="entree" value="' + esc(c.entree || '') + '">') +
+      fld('Convention collective', '<select name="convention"><option value="syntec"' + (c.convention !== 'autre' ? ' selected' : '') + '>Syntec (bureaux d\'études, numérique, conseil)</option><option value="autre"' + (c.convention === 'autre' ? ' selected' : '') + '>Autre</option></select>') +
+      '<div class="g2">' + h('jourH', 'Journée de travail (h)', 'number', ' step="0.25"') + h('heuresMois', 'Heures mensuelles', 'number', ' step="0.01"') + '</div>';
+    if (step === 1) body += fld('Salaire brut annuel (€)', '<input name="brut" type="number" step="100" value="' + esc(sal.brut) + '">', 'Celui de ton contrat ou de ta dernière augmentation. L\'historique se gère dans Réglages.') +
+      fld('Depuis le', '<input type="date" name="from" value="' + esc(sal.from || c.entree || '') + '">') +
+      '<div class="g2">' + h('transport', 'Remboursement transport (€ / mois)', 'number', ' step="0.01"') + h('mutuelle', 'Mutuelle, part salariale (€ / mois)', 'number', ' step="0.01"') + '</div>' +
+      '<div class="g2">' + h('tauxCotis', 'Cotisations salariales (% du brut)', 'number', ' step="0.05"') + h('pasTaux', 'Taux de prélèvement à la source (%)', 'number', ' step="0.1"') + '</div>' +
+      '<small class="muted">Navigo : l\'employeur rembourse au moins 50 % de l\'abonnement. Mutuelle : regarde la ligne « Complémentaire santé » de ton bulletin, colonne salarié.</small>';
+    if (step === 2) body += '<p class="small">' + (c.convention !== 'autre' ? 'Convention Syntec : une <b>prime de vacances</b> est obligatoire. Elle vaut au moins 10 % de la masse globale des indemnités de congés payés de l\'entreprise ; elle est souvent versée en mai ou juin, parfois intégrée à une autre prime. Vérifie sur tes bulletins ou demande aux RH.' : 'Selon ta convention ou ton entreprise, tu peux avoir une prime de vacances, un 13e mois ou une prime de fin d\'année.') + '</p>' +
+      '<div class="g2">' + fld('Prime de vacances (€ brut)', '<input name="pvMontant" type="number" step="1" min="0">') + fld('Versée en', '<select name="pvMois">' + L.MOIS.map((x, k) => '<option value="' + (k + 1) + '"' + (k === 5 ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>') + '</div>' +
+      '<div class="g2">' + fld('13e mois / prime de fin d\'année (€ brut)', '<input name="feMontant" type="number" step="1" min="0">') + fld('Versée en', '<select name="feMois">' + L.MOIS.map((x, k) => '<option value="' + (k + 1) + '"' + (k === 10 ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>') + '</div>' +
+      '<small class="muted">Laisse vide si tu n\'en as pas. Elles seront ajoutées comme primes sur le prochain mois de paie concerné ; tu pourras les modifier dans Saisies → Primes.</small>';
+    if (step === 3) body += '<div class="g2">' + h('primeJour', 'Prime par jour (€ brut)', 'number', ' step="0.5"') + h('primeMult', 'Coefficient week-end et férié', 'number', ' step="0.5"') + '</div>' + h('moi', 'Ton nom dans le planning') +
+      '<small class="muted">Tes semaines d\'astreinte se saisissent ensuite dans Calendrier → « + Semaine ». Laisse la prime à 0 si tu n\'as pas d\'astreinte.</small>';
+    if (step === 4) body += '<p class="small">Importe tes derniers bulletins en PDF, un par un : l\'appli lit le mois et les montants quand le format est reconnu, et garde le fichier dans Docs. Sinon, saisis les chiffres importants à la main : brut, heures sup, prime d\'astreinte, autres primes, transport, net payé, impôt prélevé, solde de congés.</p>' +
+      '<div class="btns"><button type="button" class="btn pri" id="wImp">Importer un bulletin PDF</button><button type="button" class="btn" id="wMan">Saisir à la main</button></div><div id="wDone" class="small muted"></div>';
+    if (step === 5) body += '<p class="small">Si tu suis déjà tes interventions d\'astreinte dans un tableur, copie les lignes (date, heure de début, heure de fin, temps réel, heures comptées, client, description…) et colle-les : l\'appli les reconnaît, avec ou sans ligne de titres. L\'heure réellement comptée est celle qui sert au calcul.</p>' +
+      '<div class="btns"><button type="button" class="btn pri" id="wPaste">Coller mes interventions</button></div><p class="small muted">Ensuite, pense à télécharger tes rappels dans Réglages → Pointage et rappels.</p>';
+    const f = openSheet(titles[step], body, async form => {
+      const g = k => fv(form, k);
+      if (step === 0) saveCfg({ prenom: g('prenom'), nom: g('nom'), entreprise: g('entreprise'), entree: g('entree') || c.entree, convention: g('convention'), jourH: +g('jourH') || 7, heuresMois: +g('heuresMois') || 151.67, signature: g('prenom') || c.signature });
+      if (step === 1) { const s = (c.salaires || []).slice(); const nv = { from: g('from') || c.entree, brut: +g('brut') || 0 }; if (s.length <= 1) s.splice(0, 1, nv); else if (s[s.length - 1].from === nv.from) s[s.length - 1] = nv; else s.push(nv); saveCfg({ salaires: s, transport: +g('transport') || 0, mutuelle: +g('mutuelle') || 0, tauxCotis: +g('tauxCotis') || 22, pasTaux: +g('pasTaux') || 0 }); }
+      if (step === 2) {
+        const next = mo => { const t0 = L.monthOf(L.todayISO()), y = +t0.slice(0, 4), m = y + '-' + L.pad(+mo); return m >= t0 ? m : (y + 1) + '-' + L.pad(+mo); };
+        if (+g('pvMontant')) await write('primes', newId('r'), { paie: next(g('pvMois')), montant: +g('pvMontant'), label: 'Prime de vacances', note: '' });
+        if (+g('feMontant')) await write('primes', newId('r'), { paie: next(g('feMois')), montant: +g('feMontant'), label: 'Prime de fin d\'année', note: '' });
+      }
+      if (step === 3) saveCfg({ primeJour: +g('primeJour') || 0, primeMult: +g('primeMult') || 1, moi: g('moi') || c.moi });
+      if (step >= WIZ_N - 1) { try { localStorage.removeItem(WIZ_KEY); } catch (e) { } toast('C\'est prêt ! Bon suivi.'); ui.view = 'home'; saveUI(); setTimeout(render, 50); return true; }
+      setTimeout(() => openWizard(step + 1), 60); return true;
+    });
+    const save = f.querySelector('button[value=save]'); save.textContent = step >= WIZ_N - 1 ? 'Terminer' : 'Suivant';
+    if (step) { const w = document.createElement('div'); w.className = 'btns'; w.style.marginTop = '14px'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = '‹ Retour'; b.onclick = () => { closeSheet(); openWizard(step - 1); }; w.appendChild(b); f.querySelector('.sb').appendChild(w); }
+    const q = s => f.querySelector(s);
+    if (q('#wImp')) q('#wImp').onclick = async () => { const file = await pickFile('application/pdf,image/*'); if (!file) return; try { const mm = await importBulletin(file, ''); if (mm) q('#wDone').textContent = '✓ ' + L.monthLabel(mm) + ' importé. Tu peux en importer un autre.'; } catch (e) { toast(e.message, true); } };
+    if (q('#wMan')) q('#wMan').onclick = () => { closeSheet(); openBulletin(L.addMonths(L.monthOf(L.todayISO()), -1)); };
+    if (q('#wPaste')) q('#wPaste').onclick = () => { closeSheet(); openPaste(); };
+  }
+  function helpCard() {
+    let w = null; try { w = localStorage.getItem(WIZ_KEY); } catch (e) { }
+    return '<section class="card"><div class="ct">Aide</div><div class="btns"><button class="btn" data-act="tuto">Revoir le tutoriel</button><button class="btn" data-act="wizard">' + (w != null ? 'Reprendre l\'assistant de démarrage' : 'Assistant de démarrage') + '</button></div></section>';
+  }
+
   function bindView() {
     const v = $('#view');
     v.onclick = ev => {
@@ -936,8 +1273,11 @@
       if (t.dataset.edit) return openEdit(t.dataset.edit, t.dataset.id);
       const a = t.dataset.act, k = t.dataset.k;
       if (FRAIS_ACTS.has(a)) { fraisAction(a, k, t); return; }
+      if (POINT_ACTS.has(a)) { pointAction(a, k, t); return; }
       if (a === 'resetAll') { resetAll(); return; }
       if (a === 'lang') { if (k !== L.LANG) I18N.setLang(k); return; }
+      if (a === 'tuto') { openTuto(0); return; }
+      if (a === 'wizard') { let w = 0; try { w = +localStorage.getItem(WIZ_KEY) || 0; } catch (e) { } openWizard(w); return; }
       if (a === 'loadDemo') { ask('Remplacer tes données actuelles par les données de démonstration ?', 'Charger la démo').then(ok => ok && loadDemo(true)); return; }
       if (a === 'goFrais') { ui.view = 'frais'; ui.ndfOpen = null; saveUI(); render(); return; }
       if (a === 'mprev' || a === 'mnext') { ui[k] = L.addMonths(ui[k], a === 'mprev' ? -1 : 1); render(); }
@@ -956,6 +1296,7 @@
     v.onchange = ev => {
       const t = ev.target;
       if (fraisChange(t)) return;
+      if (notifChange(t)) return;
       if (t.dataset.abo) { const c0 = cfg(); const ab = Object.assign({}, (c0.abos || [])[0]); ab[t.dataset.abo] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? +t.value : t.value; saveCfg({ abos: [ab].concat((c0.abos || []).slice(1)) }); return; }
       if (t.dataset.act === 'listMonth') { ui.listMonth = t.value; render(); }
       else if (t.dataset.act === 'globalPer') { ui.globalPer = t.value; render(); }
@@ -1168,25 +1509,118 @@
     f.addEventListener('input', upd); upd();
   }
 
+  // ---------- Lecture d'un bulletin de paie PDF ----------
+  // Regroupe le texte par ligne (même hauteur), puis lit les montants utiles.
+  async function pdfLines(bytes) {
+    await lib('pdfw'); const pdfjs = await lib('pdfjs'); pdfjs.GlobalWorkerOptions.workerSrc = LIB.pdfw[0];
+    const pdf = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise;
+    const out = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const tc = await (await pdf.getPage(p)).getTextContent();
+      const rows = [];
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const x = it.transform[4], y = it.transform[5];
+        let r = rows.find(r => Math.abs(r.y - y) < 2.5);
+        if (!r) rows.push(r = { y, its: [] });
+        r.its.push({ x, s: it.str.trim() });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      for (const r of rows) out.push(r.its.sort((a, b) => a.x - b.x).map(i => i.s).join(' ').replace(/\s+/g, ' '));
+    }
+    return out;
+  }
+  const MOIS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  function parseBulletin(lines) {
+    const nums = s => (s.match(/-?\s?\d{1,3}(?: \d{3})*(?:[.,]\d+)?/g) || []).map(x => +x.replace(/\s/g, '').replace(',', '.'));
+    const last = s => { const n = nums(s); return n.length ? n[n.length - 1] : null; };
+    const r2 = v => Math.round(v * 100) / 100;
+    const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const b = { hs25: 0, hs50: 0, prime: 0, autres: 0, retenues: 0 }, labels = []; let acompte = 0, netAvant = null, netPaye = null, found = 0;
+    for (const raw of lines) {
+      const l = norm(raw);
+      let m;
+      if (!b.mois && (m = l.match(/periode\s*:\s*([a-z]+)\s+(\d{4})/))) { const i = MOIS_FR.map(norm).indexOf(m[1]); if (i >= 0) b.mois = m[2] + '-' + String(i + 1).padStart(2, '0'); continue; }
+      if (/^salaire de base\b/.test(l) && b.base == null) { b.base = last(raw); found++; continue; }
+      if ((m = l.match(/^heures? supplementaires? (25|50)\s*%(.*)$/))) { const n = nums(raw.slice(raw.length - m[2].length)); if (n.length) { b['hs' + m[1]] = r2(b['hs' + m[1]] + n[0]); found++; } continue; }
+      if (/^prime d'astreinte\b/.test(l)) { const v = last(raw); if (v != null) { b.prime = r2(b.prime + v); found++; } continue; }
+      if (/^salaire brut\b/.test(l) && b.brut == null) { b.brut = last(raw); found++; continue; }
+      if (/^prime de vacances\b/.test(l)) { const v = last(raw); if (v) b.primeVac = r2((b.primeVac || 0) + v); continue; }
+      if (/navigo|remboursement (des )?(frais de )?transport|indemnite transport|forfait mobilite/.test(l)) { const v = last(raw); if (v) b.transport = r2((b.transport || 0) + v); continue; }
+      if (/^(prime|gratification|bonus|13e mois|treizieme mois)\b/.test(l)) { const v = last(raw); if (v) { b.autres = r2(b.autres + v); labels.push(raw.replace(/[-\d\s.,%]+$/, '').trim()); } continue; }
+      if (/^(saisie|retenue|opposition|pension alimentaire|avis a tiers)/.test(l)) { const v = last(raw); if (v) b.retenues = r2(b.retenues + Math.abs(v)); continue; }
+      if (/^acompte\b/.test(l)) { const v = last(raw); if (v) acompte = r2(acompte + v); continue; }
+      if (/^net a payer avant impot/.test(l) && netAvant == null) { netAvant = last(raw); found++; continue; }
+      if (/^impot sur le revenu preleve a la source/.test(l) && b.pas == null) { const v = last(raw); b.pas = v == null ? 0 : Math.abs(v); continue; }
+      if ((m = l.match(/net paye\s*:\s*([\d\s.,]+)\s*euros/))) { netPaye = last(m[1]); continue; }
+      if (/^net paye\b/.test(l) && netPaye == null) { netPaye = last(raw); continue; }
+      if (/^solde\b/.test(l) && b.cpSolde == null) { const n = (raw.replace(/(net pay|paiement).*$/i, '').match(/\d[\d ]*\.\d+/g) || []).map(x => +x.replace(/\s/g, '')); if (n.length) b.cpSolde = r2(n.reduce((a, c) => a + c, 0)); continue; }
+    }
+    if (netAvant != null) b.netAvant = r2(netAvant + acompte + b.retenues);
+    if (netPaye != null) b.netPaye = r2(netPaye + acompte);
+    b.autresLabel = labels.join(' + ');
+    b.ok = found >= 3 && !!b.mois;
+    return b;
+  }
+
+  // Importe un bulletin (PDF ou photo) : enregistre le fichier, lit les montants et enregistre le bulletin du mois
+  async function importBulletin(file, fallbackMonth) {
+    let p = null;
+    if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+      toast('Lecture du bulletin…');
+      try { p = parseBulletin(await pdfLines(new Uint8Array(await file.arrayBuffer()))); } catch (e) { p = null; }
+    }
+    const mm = (p && p.mois) || fallbackMonth;
+    if (!mm) { toast('Mois introuvable : choisis d\'abord le mois du bulletin', true); return null; }
+    toast('Envoi du fichier…');
+    const old = bulDoc(mm);
+    const id = await uploadDoc(file, { kind: 'bulletin', mois: mm, title: 'Bulletin de paie ' + moisNom(mm).toLowerCase() + ' ' + mm.slice(0, 4), date: mm + '-01' });
+    if (old && old.id !== id) { await write('docs', old.id, null); delete S.docs[old.id]; }
+    if (p && p.ok) {
+      const vals = { mois: mm };
+      for (const k of ['base', 'brut', 'hs25', 'hs50', 'prime', 'autres', 'autresLabel', 'primeVac', 'transport', 'cpSolde', 'netAvant', 'pas', 'retenues', 'netPaye']) if (p[k] != null) vals[k] = p[k];
+      const ok = await write('bulletins', mm, Object.assign({}, S.bulletins[mm] || {}, vals));
+      if (ok === false) return mm;
+      toast('Bulletin ' + moisNom(mm).toLowerCase() + ' ' + mm.slice(0, 4) + ' enregistré et rempli depuis le PDF');
+    } else toast(p ? 'PDF enregistré, mais montants illisibles : remplis-les à la main' : 'Fichier enregistré : remplis les montants à la main', !p);
+    return mm;
+  }
+
   function openBulletin(m) {
     const b = S.bulletins[m] || { mois: m };
     const n = (k, lab, step) => fld(lab, '<input type="number" step="' + (step || '0.01') + '" name="' + k + '" value="' + esc(b[k] ?? '') + '">');
-    openSheet('Bulletin de paie',
+    const bd = bulDoc(m);
+    const f = openSheet('Bulletin de paie',
+      '<div class="fld"><span>Bulletin PDF</span><div id="bulBox">' + (bd ? '<div class="facok">✓ ' + esc(bd.title) + '</div>' : '<div class="facno">' + (m ? 'Pas encore de PDF pour ce mois' : 'Importe le PDF : le mois et les montants se remplissent tout seuls') + '</div>') + '</div><div class="btns">' + (bd ? '<button type="button" class="btn sm" id="bulView">Voir</button><button type="button" class="btn sm" id="bulDl2">Télécharger</button>' : '') + '<button type="button" class="btn sm pri" id="bulUp">' + (bd ? 'Remplacer le PDF' : 'Importer le PDF') + '</button></div></div>' +
       fld('Mois', '<input type="month" name="mois" required value="' + esc(m) + '">') +
       '<div class="g2">' + n('base', 'Salaire de base') + n('brut', 'Salaire brut') + '</div>' +
       '<div class="g2">' + n('hs25', 'HS 25 % (heures)', '0.25') + n('hs50', 'HS 50 % (heures)', '0.25') + '</div>' +
       n('prime', 'Prime d\'astreinte (€)') +
       '<div class="g2">' + n('autres', 'Autres primes (€)') + fld('Libellé', '<input name="autresLabel" value="' + esc(b.autresLabel || '') + '">') + '</div>' +
+      '<div class="g2">' + n('primeVac', 'Prime de vacances (€)') + n('transport', 'Remboursement transport (€)') + '</div>' +
+      n('mutuelle', 'Mutuelle, part salariale (€)') +
       n('cpSolde', 'Solde de congés total (N-1 + N)', '0.5') +
       '<div class="g2">' + n('netAvant', 'Net avant impôt (acomptes compris)') + n('pas', 'Impôt prélevé (€)') + '</div>' +
       '<div class="g2">' + n('retenues', 'Autres retenues (€)') + n('netPaye', 'Net payé total (€)') + '</div>',
       async form => {
         const mm = fv(form, 'mois'); if (!mm) return false;
         const num = k => fv(form, k) === '' ? '' : +fv(form, k);
-        const obj = { mois: mm, base: num('base'), brut: num('brut'), hs25: num('hs25') || 0, hs50: num('hs50') || 0, prime: num('prime') || 0, autres: num('autres') || 0, autresLabel: fv(form, 'autresLabel'), cpSolde: num('cpSolde'), netAvant: num('netAvant'), pas: num('pas'), retenues: num('retenues'), netPaye: num('netPaye') };
+        const obj = { mois: mm, base: num('base'), brut: num('brut'), hs25: num('hs25') || 0, hs50: num('hs50') || 0, prime: num('prime') || 0, autres: num('autres') || 0, autresLabel: fv(form, 'autresLabel'), primeVac: num('primeVac'), transport: num('transport'), mutuelle: num('mutuelle'), cpSolde: num('cpSolde'), netAvant: num('netAvant'), pas: num('pas'), retenues: num('retenues'), netPaye: num('netPaye') };
         if (mm !== m && S.bulletins[m]) await write('bulletins', m, null);
         const ok = await write('bulletins', mm, obj); if (ok) toast('Bulletin enregistré'); return ok !== false;
       }, S.bulletins[m] ? () => write('bulletins', m, null) : null);
+    if (!f) return;
+    const q = s => f.querySelector(s);
+    if (q('#bulView')) q('#bulView').onclick = () => openViewer({ docId: bd.id });
+    if (q('#bulDl2')) q('#bulDl2').onclick = () => dlDoc(bd);
+    q('#bulUp').onclick = async () => {
+      const file = await pickFile('application/pdf,image/*'); if (!file) return;
+      const btn = q('#bulUp'); btn.disabled = true;
+      try {
+        const mm = await importBulletin(file, fv(f, 'mois') || m);
+        if (mm) { closeSheet(); render(); openBulletin(mm); }
+      } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
+    };
   }
 
   // ---------- Export / import ----------
@@ -1237,11 +1671,11 @@
   // ---------- Démo et réinitialisation ----------
   function loadDemo(announce) {
     const D = window.makeDemo(L);
-    Object.assign(S, { entries: D.entries, conges: D.conges, planning: D.planning, bulletins: {}, primes: D.primes, ndf: D.ndf, docs: D.docs, cfg: D.cfg });
+    Object.assign(S, { entries: D.entries, conges: D.conges, planning: D.planning, bulletins: {}, primes: D.primes, ndf: D.ndf, docs: D.docs, pointage: D.pointage || {}, cfg: D.cfg });
     const { d, prime } = derived();
     for (let k = 3; k >= 1; k--) {
       const m = L.addMonths(L.monthOf(L.todayISO()), -k), r = L.monthRecap(m, d), pr = prime.prime[m] || 0, n = L.netMonth(d.cfg, m, r.montantHS, pr, 0);
-      S.bulletins[m] = { mois: m, base: n.base, brut: n.brut, hs25: Math.round(r.h25), hs50: Math.round(r.h50), prime: pr, autres: 0, autresLabel: '', cpSolde: '', netAvant: n.netAvant, pas: n.pas, retenues: 0, netPaye: n.netPaye };
+      S.bulletins[m] = { mois: m, base: n.base, brut: n.brut, hs25: Math.round(r.h25), hs50: Math.round(r.h50), prime: pr, autres: 0, autresLabel: '', transport: n.transport, cpSolde: '', netAvant: n.netAvant, pas: n.pas, retenues: 0, netPaye: n.netPaye };
     }
     persist(); S.mode = 'local'; render();
     setStatus('Données de démonstration', 'warn');
@@ -1250,10 +1684,11 @@
   async function resetAll() {
     if (!(await ask('Effacer toutes les données et fichiers de cette appli sur cet appareil ? Pense à exporter avant si besoin.', 'Tout effacer'))) return;
     const m = L.monthOf(L.todayISO()) + '-01';
-    Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, cfg: Object.assign({}, DEFAULT_CFG, { entree: m, salaires: [{ from: m, brut: 36000 }] }) });
+    Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {}, cfg: Object.assign({}, DEFAULT_CFG, { entree: m, salaires: [{ from: m, brut: 36000 }] }) });
     try { await IDB.clear(); } catch (e) { }
     persist(); ui.view = 'settings'; saveUI(); render();
     setStatus('Enregistré sur cet appareil', 'ok'); toast('Tout est effacé : commence par tes réglages');
+    setTimeout(() => openWizard(0), 400);
   }
 
   // ---------- Démarrage ----------
@@ -1269,4 +1704,5 @@
   render();
   if (!hadCache) loadDemo(false); else { S.mode = 'local'; render(); }
   setStatus(cfg().demo ? 'Données de démonstration' : 'Enregistré sur cet appareil', cfg().demo ? 'warn' : 'ok');
+  { let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { } if (!off && cfg().demo) setTimeout(() => { if (!$('#sheet').open) openTuto(0); }, 500); }
 })();
