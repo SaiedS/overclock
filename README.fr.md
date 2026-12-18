@@ -51,7 +51,11 @@ Tu peux recharger la démo à tout moment depuis **Réglages → Données**.
 **Pointage**
 - Arrivée, pause, pause WC, reprise et départ en un geste, avec un compteur en direct sur l'accueil.
 - Historique par jour : temps travaillé, pauses, temps WC ; chaque pointage se corrige.
-- Quand la journée dépasse ta durée normale (7 h par défaut), l'appli propose de créer l'heure sup déjà remplie.
+- **Solde d'heures** : chaque jour pointé compte travaillé − attendu (7 h par défaut, la moitié pour une demi-journée de congé, rien le week-end et les jours fériés). Une journée courte te met en négatif, une journée plus longue la rattrape.
+- Quand une journée dépasse, tu choisis ce que devient ce temps : **heure sup** (payée, elle sort du solde : un retard reste à rattraper), **temps de travail** (reste dans le solde et rattrape les jours plus courts) ou **ignorer** (non compté).
+- **Résumé par jour, par semaine et par mois** dans Récap → Temps de travail, avec le solde global et les jours à traiter.
+
+![Temps de travail](docs/fr/working-time.png)
 
 **Rappels**
 - Rappels dans l'appli en haut de l'accueil : pointer l'arrivée / le départ, astreinte du jour, bulletin à importer (vers le 5e jour ouvré), notes de frais et congés 5 jours avant la fin du mois, heures sup ou intervention le soir.

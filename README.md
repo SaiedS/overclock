@@ -51,7 +51,11 @@ You can reload the demo at any time from **Settings → Data**.
 **Time clock**
 - One-tap clock in, break, restroom break, back to work and clock out, with a live timer on Home.
 - Daily history with worked time, breaks and restroom time; every event can be corrected.
-- When a day runs longer than your working day (7 h by default), the app offers to create the overtime entry, already filled in.
+- **Hours balance**: each clocked day counts worked − expected (7 h by default, half on a half day of leave, nothing on weekends and holidays). A short day puts you in the negative, a longer day makes it up.
+- When a day runs longer, you choose what the extra time becomes: **overtime** (paid, leaves the balance, so a shortfall still has to be made up), **working time** (stays in the balance and makes up for shorter days) or **ignore** (not counted).
+- **Summary by day, week and month** in Summary → Working time, with the overall balance and the days still to settle.
+
+![Working time](docs/en/working-time.png)
 
 **Reminders**
 - In-app reminders at the top of Home: clock in / out, on-call today, payslip to import (around the 5th working day), expenses and leave 5 days before month end, overtime or intervention in the evening.

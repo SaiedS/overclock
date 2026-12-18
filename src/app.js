@@ -139,8 +139,8 @@
   }
 
   function vRecap() {
-    const seg = '<div class="seg"><button data-act="rtab" data-k="mois" class="' + (ui.recapTab === 'mois' ? 'on' : '') + '">Par mois</button><button data-act="rtab" data-k="global" class="' + (ui.recapTab === 'global' ? 'on' : '') + '">Global</button></div>';
-    return seg + (ui.recapTab === 'global' ? vGlobal() : vMonth());
+    const seg = '<div class="seg"><button data-act="rtab" data-k="mois" class="' + (ui.recapTab === 'mois' ? 'on' : '') + '">Par mois</button><button data-act="rtab" data-k="global" class="' + (ui.recapTab === 'global' ? 'on' : '') + '">Global</button><button data-act="rtab" data-k="temps" class="' + (ui.recapTab === 'temps' ? 'on' : '') + '">Temps de travail</button></div>';
+    return seg + (ui.recapTab === 'global' ? vGlobal() : ui.recapTab === 'temps' ? vTemps() : vMonth());
   }
   function vMonth() {
     const { d, prime } = derived(); const m = ui.month, rec = L.monthRecap(m, d), c = d.cfg;
@@ -982,11 +982,10 @@
     else if (c.st === 'pause' || c.st === 'wc') { state = (c.st === 'wc' ? 'Pause WC' : 'En pause') + ' depuis ' + c.since.replace(':', 'h') + ' (' + L.fmtMin(L.toMin(nowHM()) - L.toMin(c.since)) + ')'; btns = big('back', 'Reprise', 'pri'); }
     else { state = 'Journée terminée à ' + c.last.replace(':', 'h'); btns = big('back', 'Je reprends'); }
     const tl = c.ev.length ? '<div class="ptl">' + c.ev.map(e => '<span class="pte pt-' + e.k + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '';
-    const over = c.st === 'out' ? c.work - jourMin() : 0;
-    const sug = over >= 15 && !(p && p.hs) ? '<div class="ptsug"><b>' + esc(L.fmtMin(c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(over)) + ' de plus que ta journée de ' + esc(L.fmtMin(jourMin())) + '. Créer une heure sup ?<div class="btns"><button class="btn sm pri" data-act="ptHS">Créer l\'heure sup</button><button class="btn sm" data-act="ptHSno">Ignorer</button></div></div>' : '';
+    const sug = overChoiceHTML(dayBal(day));
     return '<section class="card pt"><div class="ct">Pointage · aujourd\'hui<span class="ctr"><button class="lnk" data-act="ptEdit" data-k="' + day + '">Modifier</button><button class="lnk" data-act="ptHist">Historique</button></span></div>' +
       '<div class="pts">' + esc(state) + '</div><div class="ptbs">' + btns + '</div>' + tl +
-      (c.ev.length ? '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(c.work)) + stat('Pauses', L.fmtMin(c.pause)) + stat('WC', L.fmtMin(c.wc), c.nwc ? c.nwc + ' fois' : '') + '</div>' : '') + sug + '</section>';
+      (c.ev.length ? '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(c.work)) + stat('Pauses', L.fmtMin(c.pause)) + stat('WC', L.fmtMin(c.wc), c.nwc ? c.nwc + ' fois' : '') + '</div>' : '') + sug + soldeLine() + '</section>';
   }
 
   function ptEdit(day) {
@@ -1014,11 +1013,11 @@
     for (const d of days) if (d >= ws) wk += ptCalc(S.pointage[d], d === L.todayISO()).work;
     const body = '<div class="muted small">Cette semaine : ' + esc(L.fmtMin(wk)) + ' travaillées</div>' + (days.length ? days.map(d => {
       const c = ptCalc(S.pointage[d], d === L.todayISO());
-      return '<button type="button" class="row" data-ptday="' + d + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + esc((c.first || '–').replace(':', 'h') + ' → ' + (c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(c.pause) + (c.wc ? ' · WC ' + L.fmtMin(c.wc) : '')) + '</small></span><span class="rv"><b>' + esc(L.fmtMin(c.work)) + '</b></span></button>';
+      return '<button type="button" class="row" data-ptday="' + d + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + esc((c.first || '–').replace(':', 'h') + ' → ' + (c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(c.pause) + (c.wc ? ' · WC ' + L.fmtMin(c.wc) : '')) + '</small></span><span class="rv"><b>' + esc(L.fmtMin(c.work)) + '</b>' + (c.st === 'out' ? (b => '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>')(dayBal(d)) : '') + '</span></button>';
     }).join('') : '<p class="muted">Aucun pointage pour l\'instant.</p>');
     const f = openSheet('Historique du pointage', body, async () => true);
     f.querySelector('button[value=save]').hidden = true;
-    f.onclick = ev => { const b = ev.target.closest('[data-ptday]'); if (b) { closeSheet(); ptEdit(b.dataset.ptday); } };
+    f.onclick = ev => { const b = ev.target.closest('[data-ptday]'); if (b) { closeSheet(); openDay(b.dataset.ptday); } };
   }
 
   // ---------- Rappels dans l'appli ----------
@@ -1160,12 +1159,15 @@
     f.elements.txt.addEventListener('input', pv);
   }
 
-  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'rmdX', 'ics', 'newForm', 'paste']);
+  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'ptChoice', 'ptDay', 'rtabGo', 'rmdX', 'ics', 'newForm', 'paste']);
   async function pointAction(a, k) {
     const day = L.todayISO();
     if (a === 'pt') return ptPush(k);
     if (a === 'ptEdit') return ptEdit(k || day);
     if (a === 'ptHist') return ptHist();
+    if (a === 'ptChoice') { const [ch, d] = k.split(':'); return setChoice(ch, d); }
+    if (a === 'ptDay') return openDay(k);
+    if (a === 'rtabGo') { ui.view = 'recap'; ui.recapTab = k; ui.month = L.monthOf(L.todayISO()); saveUI(); render(); $('#view').scrollTop = 0; return; }
     if (a === 'ptHS' || a === 'ptHSno') {
       const p = Object.assign({}, (S.pointage || {})[day] || {}); delete p.id; p.hs = a === 'ptHS' ? 'cree' : 'ignore';
       await write('pointage', day, p);
@@ -1184,6 +1186,93 @@
   }
   setInterval(() => { if (ui.view === 'home' && !$('#sheet').open && !$('#ask').open && document.visibilityState === 'visible') render(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ui.view === 'home' && !$('#sheet').open) render(); });
+
+  // ===================== Temps de travail et solde d'heures =====================
+  // Chaque jour pointé et terminé compte : travaillé − attendu (journée normale, 0 le week-end et les jours fériés, ½ journée si demi-congé).
+  // Un dépassement se traite au choix : heure sup (sort du solde), temps de travail (reste dans le solde) ou ignoré (bénévole, hors solde).
+  const CHOIX = { cree: 'Heure sup', compte: 'Temps de travail', ignore: 'Ignoré' };
+  const sgn = m => (m > 0 ? '+' : m < 0 ? '−' : '') + L.fmtMin(Math.abs(m));
+  function dayExpected(iso) {
+    const w = L.dow(iso); if (w === 0 || w === 6 || L.ferie(iso)) return 0;
+    const cg = arr(S.conges).find(c => iso >= c.from && iso <= (c.to || c.from));
+    if (cg) return cg.demi ? Math.round(jourMin() / 2) : 0;
+    return jourMin();
+  }
+  function dayBal(iso) {
+    const p = (S.pointage || {})[iso], c = ptCalc(p, iso === L.todayISO()), exp = dayExpected(iso);
+    const done = c.st === 'out', delta = c.work - exp, over = Math.max(0, delta), ch = p && p.hs;
+    const hsMin = arr(S.entries).filter(e => e.type === 'hs' && e.date === iso).reduce((s, e) => s + (+e.duree || 0), 0);
+    let eff = delta;
+    if (over > 0) { if (ch === 'ignore') eff = 0; else if (ch === 'cree') eff = over - hsMin; }
+    return { iso, c, exp, done, delta, over, ch, hsMin, eff, pending: done && over >= 15 && !ch };
+  }
+  function balances() {
+    const days = Object.keys(S.pointage || {}).sort().map(dayBal).filter(b => b.done && b.c.ev.length);
+    const tot = days.reduce((s, b) => s + b.eff, 0);
+    return { days, tot, pending: days.filter(b => b.pending) };
+  }
+  function overChoiceHTML(b) {
+    if (!(b.done && b.over >= 15)) return '';
+    const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' : '';
+    const btn = (k, lab, pri) => '<button class="btn sm' + (pri ? ' pri' : '') + (b.ch === k ? ' on' : '') + '" data-act="ptChoice" data-k="' + k + ':' + b.iso + '">' + esc(lab) + '</button>';
+    return '<div class="ptsug"><b>' + esc(L.fmtMin(b.c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(b.over)) + ' de plus que ta journée de ' + esc(L.fmtMin(b.exp || jourMin())) + '. Que faire de ce temps ?' +
+      '<div class="btns">' + btn('cree', 'Heure sup', !b.ch) + btn('compte', 'Temps de travail') + btn('ignore', 'Ignorer') + '</div>' +
+      '<div class="small muted">Heure sup : payée, elle ne rattrape pas un retard. Temps de travail : compte dans ton solde et rattrape les jours plus courts. Ignorer : pas compté.</div>' + cur + '</div>';
+  }
+  async function setChoice(choice, iso) {
+    const p = Object.assign({ ev: [] }, (S.pointage || {})[iso] || {}); delete p.id; p.hs = choice;
+    await write('pointage', iso, p);
+    if (choice === 'cree') {
+      const b = dayBal(iso), over = b.over - b.hsMin;
+      if (over > 0) { const from = L.toMin(b.c.last) - over; formHS(null, { date: iso, plages: [[L.pad(Math.floor(from / 60)) + ':' + L.pad(from % 60), b.c.last]], duree: over, desc: t('Dépassement de la journée (pointage)') }); }
+    } else toast(choice === 'compte' ? 'Ajouté à ton temps de travail' : 'Dépassement ignoré');
+  }
+  function soldeLine() {
+    const B = balances(), ws = L.weekStart(L.todayISO());
+    let wk = 0, wexp = 0; for (let i = 0; i < 7; i++) { const d = L.addDays(ws, i); const b = dayBal(d); if (b.c.ev.length) { wk += b.c.work; } wexp += dayExpected(d); }
+    return '<div class="ptsolde"><span>Solde <b class="' + (B.tot < 0 ? 'neg' : 'pos') + '">' + esc(sgn(B.tot)) + '</b></span><span>Semaine ' + esc(L.fmtMin(wk)) + ' / ' + esc(L.fmtMin(wexp)) + '</span><button class="lnk" data-act="rtabGo" data-k="temps">Détail</button></div>';
+  }
+
+  // Onglet Récap → Temps de travail
+  function vTemps() {
+    const m = ui.month, B = balances();
+    const inM = B.days.filter(b => L.monthOf(b.iso) === m);
+    const mWork = inM.reduce((s, b) => s + b.c.work, 0), mExp = inM.reduce((s, b) => s + b.exp, 0), mEff = inM.reduce((s, b) => s + b.eff, 0);
+    const mHS = inM.filter(b => b.ch === 'cree').reduce((s, b) => s + Math.min(b.hsMin, b.over), 0);
+    let html = monthNav('month', m) +
+      '<section class="card hero"><div class="hl">Solde d\'heures global</div><div class="sv big ' + (B.tot < 0 ? 'neg' : 'pos') + '">' + esc(sgn(B.tot)) + '</div>' +
+      '<div class="hrow">' + esc(B.tot < 0 ? 'Il te reste ' + L.fmtMin(-B.tot) + ' à rattraper.' : B.tot > 0 ? 'Tu as ' + L.fmtMin(B.tot) + ' d\'avance.' : 'Tu es à l\'équilibre.') + '</div></section>' +
+      '<div class="grid3">' + stat('Travaillé', L.fmtMin(mWork), L.monthLabel(m)) + stat('Attendu', L.fmtMin(mExp), inM.length + ' j pointés') + stat('Solde du mois', sgn(mEff), mHS ? 'HS ' + L.fmtMin(mHS) : '') + '</div>';
+    if (B.pending.length) html += '<section class="card rmd"><div><b>' + B.pending.length + ' dépassement' + (B.pending.length > 1 ? 's' : '') + ' à traiter</b> : choisis heure sup, temps de travail ou ignorer.</div><div class="btns">' + B.pending.slice(0, 4).map(b => '<button class="btn sm" data-act="ptDay" data-k="' + b.iso + '">' + esc(L.dayMonth(b.iso) + ' · +' + L.fmtMin(b.over)) + '</button>').join('') + '</div></section>';
+    // semaines du mois
+    const first = m + '-01', last = L.addDays(L.addMonths(m, 1) + '-01', -1);
+    for (let ws = L.weekStart(first); ws <= last; ws = L.addDays(ws, 7)) {
+      let w = 0, e = 0, ef = 0, rows = '', any = false;
+      for (let i = 0; i < 7; i++) {
+        const d = L.addDays(ws, i); const b = dayBal(d); const has = b.c.ev.length > 0;
+        if (has && b.done) { w += b.c.work; e += b.exp; ef += b.eff; }
+        if (has) any = true;
+        if (!has && !b.exp) continue;
+        const tag = !has ? '<small class="muted">non pointé</small>' : !b.done ? '<small class="muted">en cours</small>' : b.pending ? '<span class="tag t-astreinte">à choisir</span>' : b.ch && b.over >= 15 ? '<small class="muted">' + esc(CHOIX[b.ch]) + '</small>' : '';
+        rows += '<button class="row" data-act="ptDay" data-k="' + d + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + (has ? esc((b.c.first || '–').replace(':', 'h') + ' → ' + (b.c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(b.c.pause) + (b.c.wc ? ' · WC ' + L.fmtMin(b.c.wc) : '')) : '') + '</small></span><span class="rv"><b>' + (has ? esc(L.fmtMin(b.c.work)) : '–') + '</b>' + (has && b.done ? '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>' : '') + tag + '</span></button>';
+      }
+      if (!rows || !any) continue;
+      html += '<section class="card"><div class="ct">Semaine du ' + esc(L.dayMonth(ws)) + '<span class="ctr"><span>' + esc(L.fmtMin(w) + ' / ' + L.fmtMin(e)) + '</span><b class="' + (ef < 0 ? 'neg' : ef > 0 ? 'pos' : '') + '">' + esc(sgn(ef)) + '</b></span></div>' + rows + '</section>';
+    }
+    html += '<p class="muted small">Seuls les jours pointés et terminés comptent. Attendu : ' + esc(L.fmtMin(jourMin())) + ' par jour ouvré, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les jours de congé. Une heure sup créée sort du solde.</p>';
+    return html;
+  }
+  function openDay(iso) {
+    const b = dayBal(iso);
+    const tl = b.c.ev.length ? '<div class="ptl">' + b.c.ev.map(e => '<span class="pte pt-' + e.k + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '<p class="muted">Aucun pointage ce jour-là.</p>';
+    const f = openSheet(L.JOURS[L.dow(iso)] + ' ' + L.dayMonth(iso),
+      tl + '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(b.c.work)) + stat('Attendu', L.fmtMin(b.exp)) + stat('Solde', b.done ? sgn(b.eff) : '–') + '</div>' +
+      '<div class="grid3 ptt">' + stat('Pauses', L.fmtMin(b.c.pause)) + stat('WC', L.fmtMin(b.c.wc), b.c.nwc ? b.c.nwc + ' fois' : '') + stat('Heures sup', L.fmtMin(b.hsMin)) + '</div>' +
+      overChoiceHTML(b) + '<div class="btns" style="margin-top:12px"><button type="button" class="btn" id="dEdit">Modifier le pointage</button></div>', async () => true);
+    f.querySelector('button[value=save]').hidden = true;
+    f.querySelector('#dEdit').onclick = () => { closeSheet(); ptEdit(iso); };
+    f.onclick = ev => { const x = ev.target.closest('[data-act=ptChoice]'); if (!x) return; const [ch, d] = x.dataset.k.split(':'); closeSheet(); setChoice(ch, d); };
+  }
 
   // ===================== Tutoriel et assistant de démarrage =====================
   const TUTO_KEY = 'overclock-tuto', WIZ_KEY = 'overclock-wizard';
