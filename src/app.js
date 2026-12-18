@@ -18,7 +18,7 @@
   // ---------- Stockage local (localStorage) ----------
   const KEY = 'overclock-data';
   let saveT = 0;
-  function persist() { if (typeof syncDirty === 'function') syncDirty(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
+  function persist() { if (typeof syncDirty === 'function') syncDirty(); clearTimeout(saveT); saveT = setTimeout(() => { try { rawSave(JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
   // ---------- Assainissement des données externes (fichier importé, serveur, stockage local) ----------
   // Copie profonde sans clés dangereuses (__proto__, constructor, prototype), profondeur et tailles bornées,
   // identifiants limités à des caractères sûrs. Rien n'est jamais évalué : les données restent des données.
@@ -69,7 +69,7 @@
     if (cfgIn && typeof cfgIn === 'object' && !Array.isArray(cfgIn)) o.cfg = clean(cfgIn, 1);
     return o;
   }
-  function loadLocal() { try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) { Object.assign(S, cleanData(c)); return true; } } catch (e) { } return false; }
+  function loadLocal(raw) { try { const c = JSON.parse((raw !== undefined ? raw : localStorage.getItem(KEY)) || 'null'); if (c) { Object.assign(S, cleanData(c)); return true; } } catch (e) { } return false; }
   function setStatus(txt, kind) { const el = $('#status'); el.textContent = txt; el.dataset.kind = kind || ''; }
   async function write(col, id, obj) {
     if (obj && typeof obj === 'object' && 'id' in obj) { obj = Object.assign({}, obj); delete obj.id; }
@@ -296,7 +296,7 @@
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
     const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + esc(k) + '" type="' + esc(type) + '"' + (step ? ' step="' + esc(step) + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
     return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' +
-      helpCard() + syncCard() + notifCard() + 
+      helpCard() + lockCard() + syncCard() + notifCard() + geoCard() + backupCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
       sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + esc(i) + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + esc(i) + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + esc(i) + '" aria-label="Supprimer">×</button></div>').join('') +
       '<small class="muted">Chaque salaire s\'applique à partir de sa date. Taux horaire = brut ÷ 12 ÷ ' + esc(c.heuresMois) + ' h.</small></section>' +
@@ -309,7 +309,7 @@
       '<section class="card"><div class="ct">Estimation du net</div>' + f('tauxCotis', 'Cotisations salariales (% du brut)', 'number', '0.05', 'Environ 22 % : ajuste avec tes bulletins') + f('exoHS', 'Réduction de cotisations sur les HS (%)', 'number', '0.01') + f('transport', 'Remboursement transport (€ / mois)', 'number', '0.01')  + f('mutuelle', 'Mutuelle, part salariale (€ / mois)', 'number', '0.01')+ f('pasTaux', 'Taux de prélèvement à la source (%)', 'number', '0.1', 'Ton taux personnalisé, visible sur le bulletin') + '</section>' +
       '<section class="card"><div class="ct">Bulletins de paie</div><button class="btn sm" data-act="bulAll" style="margin:0 0 8px">Voir tous les bulletins PDF</button>' + Object.keys(S.bulletins).sort().reverse().map(m => '<button class="row" data-act="editBul" data-k="' + esc(m) + '"><span class="rm"><b>' + esc(L.monthLabel(m)) + (bulDoc(m) ? ' <span class="ok">· PDF</span>' : '') + '</b><small>' + esc(L.fmtH(+S.bulletins[m].hs25 || 0)) + ' ' + rl(1) + ' · ' + esc(L.fmtH(+S.bulletins[m].hs50 || 0)) + ' ' + rl(2) + ' · prime ' + esc(L.fmtEur(+S.bulletins[m].prime || 0)) + '</small></span><span class="rv">' + (S.bulletins[m].netPaye !== undefined && S.bulletins[m].netPaye !== '' ? esc(L.fmtEur(+S.bulletins[m].netPaye)) : '—') + '<small>brut ' + esc(L.fmtEur(+S.bulletins[m].brut || 0)) + '</small></span></button>').join('') + '<button class="btn" data-act="editBul" data-k="">+ Ajouter un bulletin</button></section>' +
       '<section class="card"><div class="ct">Données</div><p class="small muted">Tout est stocké uniquement dans ce navigateur, sur cet appareil. Exporte régulièrement pour garder une sauvegarde.</p><div class="btns"><button class="btn" data-act="loadDemo">Charger les données de démo</button><button class="btn danger" style="width:auto" data-act="resetAll">Tout effacer</button></div></section>' +
-      '<section class="card"><div class="ct">Sauvegarde</div><div class="btns"><button class="btn" data-act="paste">Coller des interventions</button><button class="btn" data-act="exportJSON">Exporter (JSON)</button><button class="btn" data-act="exportCSV">Exporter (CSV)</button><label class="btn">Importer (JSON)<input type="file" accept=".json,application/json" data-act="import" hidden></label></div><small class="muted">L\'import remplace les lignes ayant le même identifiant et ajoute les autres.</small><textarea id="exportBox" hidden readonly></textarea></section>';
+      '<section class="card"><div class="ct">Sauvegarde</div><div class="btns"><button class="btn" data-act="paste">Coller des interventions</button><button class="btn" data-act="exportJSON">Exporter (JSON)</button><button class="btn" data-act="exportCSV">Exporter (CSV)</button><label class="btn">Importer (JSON ou .ocbak)<input type="file" accept=".json,.ocbak,application/json,application/octet-stream" data-act="import" hidden></label></div><small class="muted">L\'import remplace les lignes ayant le même identifiant et ajoute les autres.</small><textarea id="exportBox" hidden readonly></textarea></section>';
   }
 
   // ---------- Statistiques ----------
@@ -555,7 +555,13 @@
     return id;
   }
   function pickFile(accept) {
-    return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept || 'application/pdf,image/*'; i.onchange = () => res(i.files[0] || null); i.click(); });
+    return new Promise(async res => {
+      accept = accept || 'application/pdf,image/*'; let cam = false;
+      // Sur Android, proposer l'appareil photo (factures, bulletins papier)
+      if (window.OCNative && /image/.test(accept)) { const c = await askMulti('Ajouter un fichier', [{ v: 'cam', label: 'Prendre une photo', pri: true }, { v: 'file', label: 'Choisir un fichier' }, { v: null, label: 'Annuler' }]); if (!c) return res(null); cam = c === 'cam'; }
+      const i = document.createElement('input'); i.type = 'file'; i.accept = cam ? 'image/*' : accept; if (cam) i.setAttribute('capture', 'environment');
+      i.onchange = () => res(i.files[0] || null); i.click();
+    });
   }
 
   // ---------- Stockage des fichiers sur l'appareil (IndexedDB) ----------
@@ -1160,8 +1166,8 @@
       '<div class="g2">' + tm('arrivee', 'Arrivée') + tm('pause', 'Pause') + '</div><div class="g2">' + tm('reprise', 'Reprise') + tm('depart', 'Départ') + '</div>' +
       '<div class="g2">' + tm('soir', 'Rappel du soir') + '<label class="fld"><span>Journée de travail (h)</span><input type="number" step="0.25" data-cfg="jourH" value="' + esc(c.jourH || 7) + '"></label></div>' +
       '<label class="fld"><span>Bulletin : jour ouvré du mois</span><input type="number" min="1" max="15" data-cfg="bulletinJour" value="' + esc(c.bulletinJour || 5) + '"></label>' +
-      '<button class="btn pri" data-act="ics">Télécharger mes rappels (agenda .ics)</button>' +
-      '<p class="muted small">Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock » : les rappels sonnent même appli fermée. Après un changement de réglage, supprime ce calendrier et réimporte le fichier. Dans l\'appli, les rappels s\'affichent aussi en haut de l\'accueil.</p></section>';
+      (NAT ? nativeNotifHTML() : '<button class="btn pri" data-act="ics">Télécharger mes rappels (agenda .ics)</button>' +
+      '<p class="muted small">Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock » : les rappels sonnent même appli fermée. Après un changement de réglage, supprime ce calendrier et réimporte le fichier. Dans l\'appli, les rappels s\'affichent aussi en haut de l\'accueil.</p>') + '</section>';
   }
 
   // ---------- Coller des interventions d'astreinte ----------
@@ -1459,7 +1465,7 @@
     return '<section class="card"><div class="ct">Synchronisation entre appareils</div>' +
       (on ? '<p class="small">' + (SYNC.err ? '<span class="neg">' + esc(SYNC.err) + '</span>' : 'Active · dernière synchro ' + esc(when || '–')) + '</p><p class="small muted">' + esc(SYNC.url) + '</p><div class="btns"><button class="btn" data-act="syncNow">Synchroniser maintenant</button><button class="btn" data-act="syncOff">Désactiver</button></div>'
         : '<p class="small">Par défaut, tes données restent sur cet appareil. Si tu héberges Overclock avec son module de synchro (Cloudflare Pages, hébergement PHP, VPS…), tu peux les retrouver sur tous tes appareils. Elles sont chiffrées avant l\'envoi : le serveur ne peut pas les lire.</p>' +
-          '<label class="fld"><span>Adresse de synchro</span><input id="syUrl" placeholder="api/sync" value="' + esc(SYNC.url || (location.protocol.startsWith('http') ? 'api/sync' : '')) + '"><small>Cloudflare Pages : api/sync · hébergement PHP : api/sync.php</small></label>' +
+          '<label class="fld"><span>Adresse de synchro</span><input id="syUrl" placeholder="api/sync" value="' + esc(SYNC.url || (location.protocol.startsWith('http') && !window.OCNative ? 'api/sync' : '')) + '"><small>Cloudflare Pages : api/sync · hébergement PHP : api/sync.php</small></label>' +
           '<label class="fld"><span>Clé secrète</span><input id="syTok" type="password" autocomplete="off" minlength="16" maxlength="200"><small>Au moins 16 caractères. La même sur tous tes appareils. Elle chiffre tes données : ne la donne à personne, et garde-la (sans elle, les données du serveur sont illisibles).</small></label>' +
           '<div class="btns"><button class="btn" data-act="syncGen">Générer une clé</button><button class="btn" data-act="syncShow">Afficher</button></div>' +
           '<label class="fld"><span>Identifiant serveur</span><input id="syId" readonly placeholder="calculé à partir de la clé"><small>C\'est lui, et seulement lui, qu\'on ajoute dans la configuration du serveur (SYNC_TOKENS ou config.php). Il ne permet pas de déchiffrer tes données.</small></label>' +
@@ -1570,6 +1576,7 @@
       if (a === 'lang') { if (k !== L.LANG) I18N.setLang(k); return; }
       if (a === 'tuto') { openTuto(0); return; }
       if (a === 'syncOn' || a === 'syncNow' || a === 'syncOff' || a === 'syncGen' || a === 'syncShow') { syncAction(a); return; }
+      if (a === 'geoHere' || a === 'notifPerm' || a === 'bkNow' || a === 'bkPass') { mobileAction(a); return; }
       if (a === 'wizard') { let w = 0; try { w = +localStorage.getItem(WIZ_KEY) || 0; } catch (e) { } openWizard(w); return; }
       if (a === 'loadDemo') { ask('Remplacer tes données actuelles par les données de démonstration ?', 'Charger la démo').then(ok => ok && loadDemo(true)); return; }
       if (a === 'goFrais') { ui.view = 'frais'; ui.ndfOpen = null; saveUI(); render(); return; }
@@ -1591,6 +1598,7 @@
       if (fraisChange(t)) return;
       if (notifChange(t)) return;
       if (convChange(t)) return;
+      if (mobileChange(t)) return;
       if (t.dataset.abo) { const c0 = cfg(); const ab = Object.assign({}, (c0.abos || [])[0]); ab[t.dataset.abo] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? +t.value : t.value; saveCfg({ abos: [ab].concat((c0.abos || []).slice(1)) }); return; }
       if (t.dataset.act === 'listMonth') { ui.listMonth = t.value; render(); }
       else if (t.dataset.act === 'globalPer') { ui.globalPer = t.value; render(); }
@@ -1940,6 +1948,10 @@
   // ---------- Export / import ----------
   async function offerFile(filename, data, mime) {
     const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+    if (window.OCNative) { // Android : enregistré dans Documents/Overclock puis menu de partage
+      try { await window.OCNative.saveFile(filename, blob.type || mime || 'application/octet-stream', b64s(new Uint8Array(await blob.arrayBuffer()))); toast('Enregistré dans Documents/Overclock : ' + filename); } catch (e) { toast(e.message || String(e), true); }
+      return;
+    }
     const url = URL.createObjectURL(blob), el = document.createElement('a');
     el.href = url; el.download = filename; document.body.appendChild(el); el.click(); el.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -1962,7 +1974,12 @@
   async function importJSON(file) {
     if (!file) return;
     if (file.size > 50 * 1024 * 1024) return toast('Fichier trop volumineux (50 Mo maximum)', true);
-    let o; try { o = cleanData(JSON.parse(await file.text())); } catch (e) { return toast('Fichier JSON illisible', true); }
+    let o; try { o = JSON.parse(await file.text()); } catch (e) { return toast('Fichier JSON illisible', true); }
+    if (o && o.format === 'overclock-backup') {
+      const p = await askPass('Mot de passe de la sauvegarde', false); if (!p) return;
+      toast('Déchiffrement…'); try { o = await decBackup(o, p); } catch (e) { return toast('Mot de passe incorrect ou fichier abîmé', true); }
+    }
+    o = cleanData(o);
     const cols = COLS;
     const n = cols.reduce((s, c) => s + Object.keys(o[c] || {}).length, 0);
     if (!(await ask('Importer ' + n + ' lignes depuis ce fichier ?', 'Importer'))) return;
@@ -2008,6 +2025,259 @@
     setTimeout(() => openWizard(0), 400);
   }
 
+  // ===================== Appli Android (Capacitor) et appli web installée (iPhone) =====================
+  const NAT = window.OCNative || null;
+  const LOCK_KEY = 'overclock-lock', LOCK_AFTER = 5 * 60 * 1000;
+  // Secrets locaux (mot de passe des sauvegardes, position du bureau) : dans le coffre chiffré, jamais exportés ni synchronisés
+  let SECRETS = {};
+  const b64s = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+  const unb64s = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const b64u = u8 => b64s(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = s => unb64s(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  let readyRes; const ready = new Promise(r => { readyRes = r; });
+
+  // ---------- Stockage : coffre chiffré sur Android, localStorage dans le navigateur ----------
+  async function nativeLoad() {
+    let raw = null;
+    try { raw = await NAT.load(); } catch (e) { toast('Lecture des données impossible : ' + (e.message || e), true); }
+    if (raw) { try { const o = JSON.parse(raw); SECRETS = o && o.s && typeof o.s === 'object' ? clean(o.s, 1) || {} : {}; return o && o.d ? JSON.stringify(o.d) : null; } catch (e) { return null; } }
+    try { return localStorage.getItem(KEY); } catch (e) { return null; } // données d'une version précédente : migrées au prochain enregistrement
+  }
+  function rawSave(json) {
+    if (!NAT) { localStorage.setItem(KEY, json); return; }
+    NAT.save('{"v":1,"d":' + json + ',"s":' + JSON.stringify(SECRETS) + '}')
+      .then(() => { try { localStorage.removeItem(KEY); } catch (e) { } })
+      .catch(e => toast('Enregistrement impossible : ' + (e.message || e), true));
+    nativeAfter();
+  }
+
+  // ---------- Verrouillage ----------
+  function lockCfg() { let o = null; try { o = JSON.parse(localStorage.getItem(LOCK_KEY) || 'null'); } catch (e) { } return o && typeof o === 'object' ? o : { on: !!NAT }; }
+  const lockSave = o => { try { localStorage.setItem(LOCK_KEY, JSON.stringify(o)); } catch (e) { } };
+  const needLock = () => { const lc = lockCfg(); return NAT ? lc.on !== false : !!(lc.on && lc.cred && window.PublicKeyCredential); };
+  let unlocked = false, hiddenAt = 0, unlockWait = null, unlocking = false;
+  function lockScreen(show) {
+    let el = $('#lock');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'lock';
+      el.innerHTML = '<div class="lk"><div class="lkl">Overclock</div><p>Appli verrouillée</p><button class="btn pri" id="lkGo" type="button">Déverrouiller</button><p class="small muted" id="lkMsg"></p></div>';
+      document.body.appendChild(el); el.querySelector('#lkGo').onclick = () => doUnlock();
+    }
+    document.body.classList.toggle('locked', show); el.hidden = !show;
+  }
+  async function doUnlock() {
+    if (unlocking) return; unlocking = true;
+    const lc = lockCfg(), msg = $('#lkMsg'); if (msg) msg.textContent = '';
+    try {
+      if (NAT) {
+        const r = await NAT.unlock(t('Déverrouiller Overclock'), t('Empreinte, visage ou code du téléphone'));
+        if (r && r.unavailable) toast('Aucun verrouillage d\'écran sur ce téléphone : active-en un pour protéger tes données', true);
+        else if (!r || !r.ok) throw new Error((r && r.error) || '');
+      } else if (lc.cred) {
+        await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64u(lc.cred) }], userVerification: 'required', timeout: 60000 } });
+      }
+      unlocked = true; lockScreen(false);
+      if (unlockWait) { const w = unlockWait; unlockWait = null; w(); }
+    } catch (e) { if (msg) msg.textContent = t('Déverrouillage annulé. Appuie sur « Déverrouiller » pour réessayer.'); }
+    finally { unlocking = false; }
+  }
+  function appLock() {
+    if (!needLock()) { unlocked = true; return Promise.resolve(); }
+    unlocked = false; lockScreen(true);
+    const p = new Promise(r => { unlockWait = r; }); doUnlock(); return p;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (unlocked && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER && needLock()) { unlocked = false; lockScreen(true); doUnlock(); }
+  });
+  async function passkeySetup(on) {
+    if (!on) { lockSave({ on: false }); toast('Verrouillage désactivé'); render(); return; }
+    let ok = false; try { ok = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) { }
+    if (!ok) { toast('Cet appareil ne propose pas Face ID, Touch ID ni empreinte pour le web', true); render(); return; }
+    try {
+      const cred = await navigator.credentials.create({ publicKey: {
+        rp: { name: 'Overclock' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'overclock', displayName: 'Overclock' },
+        challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
+      lockSave({ on: true, cred: b64u(new Uint8Array(cred.rawId)) }); unlocked = true; toast('Verrouillage activé');
+    } catch (e) { toast('Activation annulée', true); }
+    render();
+  }
+  function lockCard() {
+    const lc = lockCfg();
+    if (NAT) return '<section class="card"><div class="ct">Verrouillage</div><label class="tgl"><input type="checkbox" data-lock="1"' + (lc.on !== false ? ' checked' : '') + '><span><b>Verrouiller l\'appli</b><small>Empreinte, visage ou code du téléphone, à l\'ouverture et après 5 min en arrière-plan</small></span></label>' +
+      '<p class="small muted">Tes données sont aussi chiffrées dans le téléphone, avec une clé gardée par la puce de sécurité (Android Keystore).</p></section>';
+    if (!window.PublicKeyCredential || !window.isSecureContext) return '';
+    return '<section class="card"><div class="ct">Verrouillage</div><label class="tgl"><input type="checkbox" data-lock="1"' + (lc.on && lc.cred ? ' checked' : '') + '><span><b>Verrouiller avec Face ID, Touch ID ou l\'empreinte</b><small>À l\'ouverture et après 5 min en arrière-plan</small></span></label>' +
+      '<p class="small muted">Utilise une clé d\'accès (passkey) de cet appareil. C\'est un verrou d\'écran : garde aussi un code sur ton téléphone pour protéger les données elles-mêmes.</p></section>';
+  }
+
+  // ---------- Notifications (Android) ----------
+  const PT_NOTIF = [['in', 'arrivee', 'Pointer ton arrivée'], ['pause', 'pause', 'Pointer ta pause'], ['back', 'reprise', 'Pointer ta reprise'], ['out', 'depart', 'Pointer ton départ']];
+  const openDay2 = d => L.dow(d) > 0 && L.dow(d) < 6 && !L.ferie(d);
+  function upcoming(days) {
+    const c = cfg(), h = hor(), out = [], now = new Date(), td = L.todayISO(), nowM = now.getHours() * 60 + now.getMinutes();
+    const add = (d, hm, title, body, act) => { if (!hm || !/^\d{1,2}:\d{2}$/.test(hm)) return; if (d === td && L.toMin(hm) <= nowM) return; out.push({ d, hm, title: t(title), body: body ? t(body) : '', act }); };
+    const { dayMap } = derived(), todayEv = ((S.pointage || {})[td] || {}).ev || [];
+    for (let i = 0; i < days; i++) {
+      const d = L.addDays(td, i), work = dayExpected(d) > 0, m = d.slice(0, 7);
+      if (notifOn('pointage') && work) for (const [k, hk, lab] of PT_NOTIF) { if (d === td && todayEv.some(e => e.k === k)) continue; add(d, h[hk], '⏱ ' + lab, 'Touche « Pointer maintenant » pour l\'enregistrer à l\'heure réelle.', 'pt:' + k); }
+      if (notifOn('hsDaily') && work && !(d === td && arr(S.entries).some(e => e.date === td))) add(d, h.soir, 'Heures sup ou intervention d\'astreinte aujourd\'hui ?', 'Ouvre Overclock pour la noter.');
+      if (notifOn('astreinte') && dayMap[d] === c.moi && (notifOn('astreinteWE') || (L.dow(d) > 0 && L.dow(d) < 6))) add(d, '08:30', '📞 Astreinte : c\'est toi aujourd\'hui', '');
+      if (notifOn('bulletin') && openDay2(d)) { let n = 0; for (let x = m + '-01'; x <= d; x = L.addDays(x, 1)) if (openDay2(x)) n++; if (n === (+c.bulletinJour || 5)) add(d, '10:00', 'Importer ton bulletin de paie dans Overclock', ''); }
+      if (notifOn('finMois') && d === L.addDays(L.addMonths(m, 1) + '-01', -5)) add(d, '10:00', 'Fin du mois : notes de frais et congés à saisir ?', '');
+    }
+    return out.slice(0, 60);
+  }
+  let natT = 0, actTypesDone = false;
+  function nativeAfter() { if (!NAT) return; clearTimeout(natT); natT = setTimeout(nativeSync, 1500); }
+  async function nativeSync() {
+    const N = NAT.notif;
+    try {
+      const perm = await N.checkPermissions();
+      if (perm.display === 'granted') {
+        if (!actTypesDone) { await N.registerActionTypes({ types: PT_NOTIF.map(([k]) => ({ id: 'pt-' + k, actions: [{ id: 'do', title: t('Pointer maintenant') }] })) }); actTypesDone = true; }
+        const pend = await N.getPending(); if (pend.notifications.length) await N.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
+        const list = upcoming(21).map((x, i) => {
+          const [y, mo, da] = x.d.split('-').map(Number), [hh, mm] = x.hm.split(':').map(Number);
+          const n = { id: 1000 + i, title: x.title, body: x.body, schedule: { at: new Date(y, mo - 1, da, hh, mm), allowWhileIdle: true }, smallIcon: 'ic_stat_overclock', extra: { act: x.act || '' } };
+          if (x.act) n.actionTypeId = 'pt-' + x.act.slice(3);
+          return n;
+        });
+        if (list.length) await N.schedule({ notifications: list });
+      }
+    } catch (e) { console.warn('notifications', e); }
+    autoBackup();
+  }
+  async function notifAsk() { try { const r = await NAT.notif.requestPermissions(); if (r.display === 'granted') { toast('Notifications activées'); nativeAfter(); } else toast('Notifications refusées : active-les dans les réglages Android', true); } catch (e) { toast(e.message || String(e), true); } render(); }
+  const nativeNotifHTML = () => '<button class="btn pri" data-act="notifPerm">Autoriser les notifications</button><p class="muted small">Sur ce téléphone, les rappels sont de vraies notifications, programmées pour les 3 semaines à venir et mises à jour à chaque ouverture. Les rappels de pointage ont un bouton « Pointer maintenant ». Rien n\'est envoyé à un serveur.</p>';
+
+  // ---------- Actions : raccourcis, boutons de notification, adresse ?pt= ----------
+  async function runAction(a) {
+    await ready;
+    const m = /^pt:(in|pause|wc|back|out)$/.exec(a || ''); if (!m) return;
+    const ev = (((S.pointage || {})[L.todayISO()] || {}).ev || []), last = ev[ev.length - 1];
+    if (last && last.k === m[1] && Math.abs(L.toMin(nowHM()) - L.toMin(last.t)) < 2) return; // double appui
+    ui.view = 'home'; saveUI(); await ptPush(m[1]);
+  }
+  function urlAction() {
+    try { const u = new URL(location.href), a = u.searchParams.get('pt'); if (!a) return; u.searchParams.delete('pt'); history.replaceState(null, '', u.pathname + u.search + u.hash); runAction('pt:' + a); } catch (e) { }
+  }
+
+  // ---------- Fichier partagé vers Overclock (Android : Partager → Overclock) ----------
+  async function sharedFile(f) {
+    await ready;
+    if (!f || !f.data) return;
+    const file = new File([unb64s(f.data)], String(f.name || 'document').slice(0, 120), { type: f.mime || 'application/octet-stream' });
+    if (!/pdf|^image\//.test(file.type)) return toast('Format non pris en charge : PDF ou image uniquement', true);
+    const k = await askMulti('Fichier reçu : ' + file.name + '. Où le ranger ?', [{ v: 'bulletin', label: 'Bulletin de paie', pri: /pdf/.test(file.type) }, { v: 'facture', label: 'Facture' }, { v: 'autre', label: 'Autre document' }, { v: null, label: 'Annuler' }]);
+    if (!k) return;
+    try {
+      if (k === 'bulletin') { const mm = await importBulletin(file, ''); if (mm) { ui.view = 'docs'; render(); } return; }
+      const id = await uploadDoc(file, { kind: k, title: file.name.replace(/\.[^.]+$/, '') }); toast('Document ajouté'); ui.view = 'docs'; render(); openDoc(id);
+    } catch (e) { toast(e.message || String(e), true); }
+  }
+
+  // ---------- Rappel en arrivant au bureau (Android) ----------
+  function geoCard() {
+    if (!NAT) return '';
+    const g = SECRETS.geo || {};
+    return '<section class="card"><div class="ct">Rappel en arrivant au bureau</div><p class="small">Quand tu arrives au bureau ou que tu en pars (du lundi au vendredi), le téléphone t\'envoie une notification pour pointer. La position est vérifiée par le téléphone : Overclock ne l\'enregistre pas en dehors du coffre chiffré et ne l\'envoie nulle part.</p>' +
+      (g.lat ? '<p class="small"><b>' + esc('Bureau enregistré') + '</b></p>' : '') +
+      '<label class="tgl"><input type="checkbox" data-geo="on"' + (g.on ? ' checked' : '') + (g.lat ? '' : ' disabled') + '><span><b>Activé</b><small>Arrivée et départ</small></span></label>' +
+      '<label class="fld"><span>Rayon autour du bureau</span><select data-geo="r">' + [100, 150, 250, 400].map(v => '<option value="' + v + '"' + ((+g.r || 150) === v ? ' selected' : '') + '>' + v + ' m</option>').join('') + '</select></label>' +
+      '<button class="btn" data-act="geoHere">Je suis au bureau : enregistrer cette position</button>' +
+      '<p class="small muted">Android demande l\'accès à la position « Toujours » : c\'est nécessaire pour être prévenu quand l\'appli est fermée.</p></section>';
+  }
+  async function geoApply() {
+    const g = SECRETS.geo || {};
+    try { if (g.on && g.lat) await NAT.geofence({ lat: g.lat, lng: g.lng, radius: +g.r || 150 }); else await NAT.geofenceOff(); }
+    catch (e) { toast(t('Rappel de bureau indisponible') + (e && e.message ? ' : ' + e.message : ''), true); }
+  }
+  function geoChange(el) {
+    if (!el.dataset.geo) return false;
+    const g = Object.assign({}, SECRETS.geo || {}); if (el.dataset.geo === 'on') g.on = el.checked; else g.r = +el.value || 150;
+    SECRETS.geo = g; persist(); geoApply(); return true;
+  }
+  async function geoHere() {
+    toast('Recherche de ta position…');
+    try {
+      const p = await NAT.position(); if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) throw new Error('');
+      SECRETS.geo = Object.assign({ r: 150 }, SECRETS.geo || {}, { lat: p.lat, lng: p.lng, on: true }); persist(); await geoApply(); toast('Bureau enregistré'); render();
+    } catch (e) { toast('Position introuvable : autorise la localisation et réessaie', true); }
+  }
+
+  // ---------- Sauvegarde chiffrée (mot de passe, PBKDF2 600 000 + AES-256-GCM) ----------
+  const fullExport = () => ({ version: 1, exporte: new Date().toISOString(), entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, config: cfg() });
+  async function passKey(pass, salt, use) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
+  }
+  async function encBackup(pass) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passKey(pass, salt, 'encrypt'), new TextEncoder().encode(JSON.stringify(fullExport())));
+    return JSON.stringify({ format: 'overclock-backup', v: 1, kdf: 'PBKDF2-SHA256', it: 600000, salt: b64s(salt), iv: b64s(iv), ct: b64s(new Uint8Array(ct)) });
+  }
+  async function decBackup(o, pass) {
+    if (o.v !== 1 || o.it !== 600000 || typeof o.salt !== 'string' || typeof o.iv !== 'string' || typeof o.ct !== 'string') throw new Error('format');
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64s(o.iv) }, await passKey(pass, unb64s(o.salt), 'decrypt'), unb64s(o.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function askPass(title, confirm) {
+    return new Promise(res => {
+      let done = false;
+      openSheet(title, fld('Mot de passe', '<input type="password" name="p1" autocomplete="' + (confirm ? 'new-password' : 'current-password') + '" maxlength="200">') +
+        (confirm ? fld('Confirmer le mot de passe', '<input type="password" name="p2" autocomplete="new-password" maxlength="200">') + '<p class="small muted">Au moins 10 caractères. Garde-le : sans lui, la sauvegarde est illisible.</p>' : ''),
+        async form => {
+          const a = form.elements.p1.value, b = confirm ? form.elements.p2.value : a;
+          if (!a || (confirm && a.length < 10)) { toast('Au moins 10 caractères', true); return false; }
+          if (a !== b) { toast('Les deux mots de passe sont différents', true); return false; }
+          done = true; res(a); return true;
+        });
+      sheet().addEventListener('close', () => { if (!done) res(null); }, { once: true });
+    });
+  }
+  async function autoBackup() {
+    if (!NAT || !SECRETS.bkPass || (SECRETS.bkAt && Date.now() - SECRETS.bkAt < 20 * 3600 * 1000)) return;
+    try { await NAT.backup('overclock-' + L.todayISO() + '.ocbak', await encBackup(SECRETS.bkPass), 7); SECRETS.bkAt = Date.now(); persist(); }
+    catch (e) { console.warn('sauvegarde', e); }
+  }
+  async function backupNow() {
+    try {
+      if (NAT) {
+        if (!SECRETS.bkPass) { const p = await askPass('Mot de passe des sauvegardes', true); if (!p) return; SECRETS.bkPass = p; }
+        toast('Chiffrement…'); const data = await encBackup(SECRETS.bkPass), name = 'overclock-' + L.todayISO() + '.ocbak';
+        await NAT.backup(name, data, 7); SECRETS.bkAt = Date.now(); persist();
+        await NAT.saveFile(name, 'application/octet-stream', b64s(new TextEncoder().encode(data)));
+        render(); return;
+      }
+      const p = await askPass('Mot de passe de la sauvegarde', true); if (!p) return;
+      toast('Chiffrement…'); await offerFile('overclock-' + L.todayISO() + '.ocbak', await encBackup(p), 'application/octet-stream');
+    } catch (e) { toast(e.message || String(e), true); }
+  }
+  async function backupPass() { const p = await askPass('Mot de passe des sauvegardes', true); if (!p) return; SECRETS.bkPass = p; SECRETS.bkAt = 0; persist(); toast('Mot de passe enregistré : sauvegarde automatique activée'); render(); }
+  function backupCard() {
+    const has = !!SECRETS.bkPass, last = SECRETS.bkAt ? new Date(SECRETS.bkAt).toLocaleString(L.LOC, { dateStyle: 'short', timeStyle: 'short' }) : '';
+    return '<section class="card"><div class="ct">Sauvegarde chiffrée</div><p class="small">Un fichier protégé par un mot de passe : illisible sans lui, restaurable sur n\'importe quel appareil avec « Importer ».</p>' +
+      (NAT ? (has ? '<p class="small">' + esc('Automatique chaque jour dans Documents/Overclock, les 7 dernières sont gardées' + (last ? ' · dernière : ' + last : '')) + '</p>' : '<p class="small warn">Choisis un mot de passe pour activer la sauvegarde automatique.</p>') : '') +
+      '<div class="btns">' + (NAT ? '<button class="btn" data-act="bkPass">' + (has ? 'Changer le mot de passe' : 'Choisir un mot de passe') + '</button>' : '') + '<button class="btn" data-act="bkNow">' + (NAT ? 'Sauvegarder et envoyer' : 'Télécharger une sauvegarde chiffrée') + '</button></div>' +
+      '<p class="small muted">' + (NAT ? 'Pour une copie hors du téléphone, « Sauvegarder et envoyer » propose Google Drive, ton e-mail, etc. ' : '') + 'Les fichiers joints (PDF, photos) ne sont pas inclus.</p></section>';
+  }
+  function mobileChange(el) { if (geoChange(el)) return true; if (el.dataset.lock) { if (NAT) { lockSave({ on: el.checked }); toast(el.checked ? 'Verrouillage activé' : 'Verrouillage désactivé'); } else passkeySetup(el.checked); return true; } return false; }
+  async function mobileAction(a) {
+    if (a === 'geoHere') return geoHere();
+    if (a === 'notifPerm') return notifAsk();
+    if (a === 'bkNow') return backupNow();
+    if (a === 'bkPass') return backupPass();
+  }
+  if (NAT) {
+    try {
+      NAT.notif.addListener('localNotificationActionPerformed', e => { const a = e && e.notification && e.notification.extra && e.notification.extra.act; if (a && e.actionId === 'do') runAction(a); });
+      NAT.onAction(a => runAction(a));
+      NAT.onShared(f => sharedFile(f));
+    } catch (e) { console.warn(e); }
+  }
+
   // ---------- Démarrage ----------
   document.querySelector('nav').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; ui.view = b.dataset.v; saveUI(); render(); $('#view').scrollTop = 0; };
   $('#fab').onclick = () => {
@@ -2017,10 +2287,15 @@
   };
   sheet().addEventListener('close', () => { if (pendingRender) render(); });
 
-  const hadCache = loadLocal(); S.mode = 'local';
-  render();
-  if (!hadCache) loadDemo(false); else { S.mode = 'local'; render(); }
-  setStatus(cfg().demo ? 'Données de démonstration' : 'Enregistré sur cet appareil', cfg().demo ? 'warn' : 'ok');
-  if (syncOn()) { setStatus('Synchronisation…', 'ok'); syncPull(); }
-  { let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { } if (!off && cfg().demo) setTimeout(() => { if (!$('#sheet').open) openTuto(0); }, 500); }
+  (async () => {
+    await appLock();
+    const hadCache = loadLocal(NAT ? await nativeLoad() : undefined); S.mode = 'local';
+    render();
+    if (!hadCache) loadDemo(false); else { S.mode = 'local'; render(); }
+    setStatus(cfg().demo ? 'Données de démonstration' : 'Enregistré sur cet appareil', cfg().demo ? 'warn' : 'ok');
+    if (syncOn()) { setStatus('Synchronisation…', 'ok'); syncPull(); }
+    { let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { } if (!off && cfg().demo) setTimeout(() => { if (!$('#sheet').open) openTuto(0); }, 500); }
+    readyRes(); urlAction();
+    if (NAT) { nativeAfter(); if (SECRETS.geo && SECRETS.geo.on) geoApply(); try { if (!localStorage.getItem('overclock-np')) { localStorage.setItem('overclock-np', '1'); setTimeout(notifAsk, 1200); } } catch (e) { } }
+  })();
 })();

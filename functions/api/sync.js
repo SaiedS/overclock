@@ -7,7 +7,9 @@
 // Conseil : ajoute une règle de limitation de débit (WAF → Rate limiting rules) sur /api/sync.
 const MAX_BYTES = 20 * 1024 * 1024;
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" };
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: HEADERS });
+// L'appli Android (origine https://localhost) appelle ce serveur depuis une autre origine : CORS limité à elle
+const APP_ORIGIN = 'https://localhost';
+
 const ID_RX = /^[a-f0-9]{64}$/;
 async function digest(s) { return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
 // Comparaison en temps constant (sur les empreintes, de longueur fixe)
@@ -24,6 +26,9 @@ function validBox(d) {
     && typeof d.ct === 'string' && d.ct.length >= 24 && /^[A-Za-z0-9+/]+={0,2}$/.test(d.ct);
 }
 export async function onRequest({ request, env }) {
+  const cors = request.headers.get('Origin') === APP_ORIGIN ? { 'Access-Control-Allow-Origin': APP_ORIGIN, 'Vary': 'Origin', 'Access-Control-Allow-Methods': 'GET, PUT', 'Access-Control-Allow-Headers': 'X-Overclock-Token, Content-Type', 'Access-Control-Max-Age': '600' } : {};
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: Object.assign({}, HEADERS, cors) });
   if (!env.OVERCLOCK) return json({ error: 'kv_missing' }, 500);
   if (request.method !== 'GET' && request.method !== 'PUT') return json({ error: 'method_not_allowed' }, 405);
   const id = (request.headers.get('X-Overclock-Token') || '').toLowerCase();

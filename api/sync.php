@@ -11,6 +11,16 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+// L'appli Android (origine https://localhost) appelle ce serveur depuis une autre origine : CORS limité à elle
+$origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+if ($origin === 'https://localhost') {
+  header('Access-Control-Allow-Origin: https://localhost');
+  header('Vary: Origin');
+  header('Access-Control-Allow-Methods: GET, PUT');
+  header('Access-Control-Allow-Headers: X-Overclock-Token, Content-Type');
+  header('Access-Control-Max-Age: 600');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 const MAX_BYTES = 20 * 1024 * 1024; // taille maximale des données envoyées
 const MAX_FAILS = 10;               // tentatives refusées tolérées par adresse IP…

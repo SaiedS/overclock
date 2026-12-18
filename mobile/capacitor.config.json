@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.saieds.overclock",
+  "appName": "Overclock",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_overclock", "iconColor": "#2F5BEA" }
+  }
+}
