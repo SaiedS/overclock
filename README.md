@@ -21,6 +21,7 @@ Elle est faite pour être partagée entre collègues : une seule instance peut s
 
 ## Sommaire
 - [Démarrer](#démarrer)
+- [Sur ton téléphone : Android et iPhone](#sur-ton-téléphone--android-et-iphone)
 - [Premier lancement](#premier-lancement)
 - [Fonctionnalités](#fonctionnalités)
 - [Convention collective et règles de calcul](#convention-collective-et-règles-de-calcul)
@@ -90,6 +91,50 @@ Choisis où vivent tes données :
 | Ton propre VPS (OVHcloud, Scaleway, Hetzner…) | payant | sur l'appareil **ou** synchronisées | `api/sync.php` avec PHP-FPM |
 
 La mise en place de la synchro pour chaque service est décrite plus bas, dans [Synchronisation entre appareils](#synchronisation-entre-appareils).
+
+## Sur ton téléphone : Android et iPhone
+
+Gratuit, sans passer par le Play Store ni l'App Store.
+
+| | **Android : appli native** | **iPhone : appli web installée** |
+|---|---|---|
+| Installation | fichier APK depuis [Releases](../../releases) | Safari → Partager → « Sur l'écran d'accueil » |
+| Données | coffre chiffré AES-256, clé dans la puce de sécurité (Android Keystore) | stockage du navigateur, dans le téléphone |
+| Verrouillage | empreinte, visage ou code du téléphone | Face ID / Touch ID (clé d'accès) |
+| Rappels | vraies notifications, avec un bouton « Pointer maintenant » | fichier agenda (.ics) avec alarmes |
+| Pointage rapide | appui long sur l'icône : Arrivée, Pause, Reprise, Départ | Raccourcis iOS (voir plus bas) |
+| Rappel en arrivant au bureau | oui (géorepérage géré par le téléphone) | non (impossible pour une appli web) |
+| Partager un PDF vers Overclock | oui (Mail, Fichiers, Drive → Partager → Overclock) | non |
+| Photo d'une facture | oui | oui (le sélecteur de fichiers propose l'appareil photo) |
+| Sauvegarde chiffrée | automatique chaque jour dans Documents/Overclock | manuelle (Réglages → Sauvegarde chiffrée) |
+| Hors ligne | oui | oui |
+
+### Android
+1. Sur le téléphone, ouvre la page [Releases](../../releases) du dépôt et télécharge `overclock-vX.Y.Z.apk`.
+2. Ouvre le fichier. Android demande d'autoriser l'installation depuis ton navigateur ou ton gestionnaire de fichiers : accepte pour cette source seulement.
+3. Lance Overclock, autorise les notifications, puis dans **Réglages** : verrouillage, mot de passe des sauvegardes, rappel au bureau (« Je suis au bureau : enregistrer cette position »).
+4. Pour une mise à jour : installe le nouvel APK par-dessus, les données sont conservées.
+
+Vérifier le fichier (facultatif) : chaque version publie aussi `overclock-vX.Y.Z.apk.sha256`.
+
+**Récupérer tes données d'une autre instance** : dans l'ancienne, **Réglages → Sauvegarde chiffrée** (ou Exporter JSON), envoie-toi le fichier, puis dans l'appli Android **Réglages → Importer**. Les fichiers joints (PDF, photos) se rajoutent à part.
+
+**Autorisations demandées** : notifications ; position « Toujours » seulement si tu actives le rappel au bureau ; biométrie. Pas de caméra permanente (l'appareil photo s'ouvre via le système), pas de contacts, pas de stockage global. La sauvegarde Google d'Android est désactivée pour Overclock : seule la sauvegarde chiffrée de l'appli copie tes données.
+
+### iPhone
+1. Ouvre ton instance Overclock dans **Safari** (elle doit être en HTTPS).
+2. **Partager → « Sur l'écran d'accueil »**. L'appli s'ouvre ensuite en plein écran et fonctionne hors ligne.
+3. **Réglages → Verrouillage** : active Face ID / Touch ID.
+4. **Réglages → Pointage et rappels → Télécharger mes rappels** pour les alarmes dans le Calendrier.
+5. Pointer d'un geste : dans l'app **Raccourcis**, crée un raccourci « Ouvrir l'URL » vers `https://ton-instance/?pt=in` (ou `pause`, `back`, `out`), puis ajoute-le à l'écran d'accueil ou dis « Dis Siri, » suivi du nom du raccourci. Ces liens s'ouvrent dans Safari, qui a son propre stockage : pour qu'ils pointent dans la même appli, active la [synchronisation](#synchronisation-entre-appareils).
+
+### Construire l'APK toi-même
+Le workflow [`.github/workflows/android.yml`](.github/workflows/android.yml) compile l'appli à chaque modification (APK dans l'onglet **Actions**) et publie un APK signé dans **Releases** pour chaque étiquette `v*`.
+
+1. **Une seule fois**, sur ton ordinateur (avec Java et [GitHub CLI](https://cli.github.com) connecté) : `sh mobile/scripts/create-signing-key.sh TON-COMPTE/overclock`. Le script crée la clé de signature, l'enregistre dans les secrets du dépôt et affiche son mot de passe. **Garde le fichier `.jks` et le mot de passe** : sans eux, impossible de publier une mise à jour qui s'installe par-dessus.
+2. Publie une version : `git tag v1.0.0 && git push origin v1.0.0`.
+
+Sans clé (dans un fork par exemple), l'APK est signé avec une clé de test : il s'installe, mais chaque nouvelle version demandera de désinstaller la précédente (et donc de perdre les données). Pour développer : `cd mobile && npm ci && npm run sync`, puis ouvre `mobile/android` dans Android Studio.
 
 ## Premier lancement
 
@@ -211,7 +256,9 @@ Overclock a été audité selon l'**OWASP Top 10** ; le détail est dans [SECURI
 - **Données contrôlées** à chaque chargement, import, synchro et saisie : clés dangereuses (`__proto__`…) supprimées, dates, mois, heures, identifiants et tailles vérifiés, enregistrements incohérents ignorés.
 - **Export CSV** protégé contre l'injection de formules dans Excel.
 - **Aucune dépendance externe au chargement** : pdf.js, pdf-lib et ExcelJS sont livrés dans `src/vendor/`. pdf.js tourne sans `eval` (protection contre la CVE-2024-4367).
+- **Sauvegarde chiffrée** par mot de passe (PBKDF2 600 000 itérations, AES-256-GCM), restaurable partout.
 - **Synchro chiffrée de bout en bout**, HTTPS obligatoire, identifiant séparé de la clé, comparaison en temps constant, limitation des essais, taille et format des envois vérifiés.
+- **Appli Android** : données chiffrées par une clé non exportable de l'Android Keystore, verrouillage biométrique, sauvegarde Google désactivée, trafic HTTP en clair interdit, raccourcis de pointage protégés par un secret local (une autre appli ne peut pas pointer à ta place).
 - **En-têtes de sécurité** prêts pour Caddy, nginx, Apache (`.htaccess`) et Cloudflare (`_headers`). Image Docker sans root.
 
 Pour signaler une faille : **Security → Report a vulnerability** sur GitHub (pas de ticket public).
@@ -230,7 +277,11 @@ src/i18n.js        traductions français / anglais
 src/logic.js       calculs : conventions, majorations, jours fériés, congés, prime, net
 src/demo.js        données de démonstration fictives
 src/app.js         interface, stockage local, contrôle des données, PDF, exports, synchro
-src/boot.js        bouton de langue
+src/native.js      pont vers l'appli Android (inactif dans un navigateur)
+src/boot.js        bouton de langue, service worker
+sw.js, manifest.webmanifest, icons/   appli web installable (hors ligne, icônes, raccourcis)
+mobile/            appli Android (Capacitor) : code natif dans mobile/android/app/src/main/java
+.github/workflows/ compilation de l'APK
 src/vendor/        pdf.js, pdf-lib, ExcelJS (et leurs licences)
 docs/              captures d'écran (fr/, en/)
 deploy/            Caddy, nginx, Docker, script de mise à jour

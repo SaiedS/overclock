@@ -21,6 +21,7 @@ It is built to be shared between colleagues: one instance can serve a whole team
 
 ## Contents
 - [Getting started](#getting-started)
+- [On your phone: Android and iPhone](#on-your-phone-android-and-iphone)
 - [First launch](#first-launch)
 - [Features](#features)
 - [Collective agreement and calculation rules](#collective-agreement-and-calculation-rules)
@@ -90,6 +91,50 @@ Choose where your data lives:
 | Your own VPS (OVHcloud, Scaleway, Hetzner…) | paid | on the device **or** synced | `api/sync.php` with PHP-FPM |
 
 Setup for each service is described below in [Sync across devices](#sync-across-devices).
+
+## On your phone: Android and iPhone
+
+Free, without the Play Store or the App Store.
+
+| | **Android: native app** | **iPhone: installed web app** |
+|---|---|---|
+| Install | APK file from [Releases](../../releases) | Safari → Share → "Add to Home Screen" |
+| Data | AES-256 encrypted vault, key in the security chip (Android Keystore) | browser storage, on the phone |
+| Lock | fingerprint, face or phone PIN | Face ID / Touch ID (passkey) |
+| Reminders | real notifications, with a "Clock now" button | calendar file (.ics) with alarms |
+| Quick clocking | long-press the icon: Arrival, Break, Back, Departure | iOS Shortcuts (see below) |
+| Reminder when arriving at the office | yes (geofence handled by the phone) | no (not possible for a web app) |
+| Share a PDF to Overclock | yes (Mail, Files, Drive → Share → Overclock) | no |
+| Photo of a receipt | yes | yes (the file picker offers the camera) |
+| Encrypted backup | automatic every day in Documents/Overclock | manual (Settings → Encrypted backup) |
+| Offline | yes | yes |
+
+### Android
+1. On the phone, open the repository's [Releases](../../releases) page and download `overclock-vX.Y.Z.apk`.
+2. Open the file. Android asks to allow installs from your browser or file manager: allow it for that source only.
+3. Launch Overclock, allow notifications, then in **Settings**: lock, backup password, office reminder ("I'm at the office: save this position").
+4. To update: install the new APK over the old one, data is kept.
+
+Optional check: each release also publishes `overclock-vX.Y.Z.apk.sha256`.
+
+**Bring your data from another instance**: in the old one, **Settings → Encrypted backup** (or Export JSON), send yourself the file, then in the Android app **Settings → Import**. Attached files (PDFs, photos) must be added again.
+
+**Permissions requested**: notifications; "all the time" location only if you turn on the office reminder; biometrics. No permanent camera access (the camera opens through the system), no contacts, no broad storage. Android's Google backup is turned off for Overclock: only the app's encrypted backup copies your data.
+
+### iPhone
+1. Open your Overclock instance in **Safari** (it must be HTTPS).
+2. **Share → "Add to Home Screen"**. The app then opens full screen and works offline.
+3. **Settings → Lock**: turn on Face ID / Touch ID.
+4. **Settings → Time clock and reminders → Download my reminders** for Calendar alarms.
+5. One-tap clocking: in the **Shortcuts** app, create an "Open URL" shortcut to `https://your-instance/?pt=in` (or `pause`, `back`, `out`), add it to the home screen or say "Hey Siri" followed by the shortcut's name. These links open in Safari, which has its own storage: to clock into the same app, turn on [sync](#sync-across-devices).
+
+### Build the APK yourself
+The workflow [`.github/workflows/android.yml`](.github/workflows/android.yml) builds the app on every change (APK in the **Actions** tab) and publishes a signed APK in **Releases** for every `v*` tag.
+
+1. **Once**, on your computer (with Java and [GitHub CLI](https://cli.github.com) logged in): `sh mobile/scripts/create-signing-key.sh YOUR-ACCOUNT/overclock`. The script creates the signing key, stores it in the repository secrets and prints its password. **Keep the `.jks` file and the password**: without them, you cannot publish an update that installs over the previous one.
+2. Publish a version: `git tag v1.0.0 && git push origin v1.0.0`.
+
+Without a key (in a fork, for example), the APK is signed with a test key: it installs, but every new version requires uninstalling the previous one (and losing data). To develop: `cd mobile && npm ci && npm run sync`, then open `mobile/android` in Android Studio.
 
 ## First launch
 
@@ -211,7 +256,9 @@ Overclock was reviewed against the **OWASP Top 10**; details in [SECURITY.md](SE
 - **Data checked** on every load, import, sync and entry: dangerous keys (`__proto__`…) removed, dates, months, times, IDs and sizes validated, inconsistent records dropped.
 - **CSV export** protected against formula injection in Excel.
 - **No external dependency at runtime**: pdf.js, pdf-lib and ExcelJS ship in `src/vendor/`. pdf.js runs without `eval` (CVE-2024-4367 mitigation).
+- **Encrypted backup** with a password (PBKDF2 600,000 iterations, AES-256-GCM), restorable anywhere.
 - **End-to-end encrypted sync**, HTTPS required, ID separate from the key, constant-time comparison, attempt limiting, upload size and format checked.
+- **Android app**: data encrypted with a non-exportable Android Keystore key, biometric lock, Google backup turned off, cleartext HTTP forbidden, clocking shortcuts protected by a local secret (another app cannot clock for you).
 - **Security headers** ready for Caddy, nginx, Apache (`.htaccess`) and Cloudflare (`_headers`). Rootless Docker image.
 
 To report a vulnerability: **Security → Report a vulnerability** on GitHub (no public issue).
@@ -230,7 +277,11 @@ src/i18n.js        French / English translations
 src/logic.js       calculations: agreements, premiums, public holidays, leave, bonus, net
 src/demo.js        fictional demo data
 src/app.js         UI, local storage, data checks, PDF, exports, sync
-src/boot.js        language button
+src/native.js      bridge to the Android app (inactive in a browser)
+src/boot.js        language button, service worker
+sw.js, manifest.webmanifest, icons/   installable web app (offline, icons, shortcuts)
+mobile/            Android app (Capacitor): native code in mobile/android/app/src/main/java
+.github/workflows/ APK build
 src/vendor/        pdf.js, pdf-lib, ExcelJS (and their licences)
 docs/              screenshots (fr/, en/)
 deploy/            Caddy, nginx, Docker, update script

@@ -1602,7 +1602,7 @@
       if (t.dataset.abo) { const c0 = cfg(); const ab = Object.assign({}, (c0.abos || [])[0]); ab[t.dataset.abo] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? +t.value : t.value; saveCfg({ abos: [ab].concat((c0.abos || []).slice(1)) }); return; }
       if (t.dataset.act === 'listMonth') { ui.listMonth = t.value; render(); }
       else if (t.dataset.act === 'globalPer') { ui.globalPer = t.value; render(); }
-      else if (t.dataset.act === 'import') importJSON(t.files[0]);
+      else if (t.dataset.act === 'import') { const f = t.files[0]; t.value = ''; importJSON(f); }
       else if (t.dataset.cfg) { const k = t.dataset.cfg; const val = t.type === 'number' ? +t.value : t.value; saveCfg({ [k]: val }); }
       else if (t.dataset.sal != null) { const c = cfg(); const s = (c.salaires || []).slice().sort((x, y) => x.from < y.from ? -1 : 1); s[+t.dataset.sal][t.dataset.f] = t.dataset.f === 'brut' ? +t.value : t.value; saveCfg({ salaires: s }); }
     };
