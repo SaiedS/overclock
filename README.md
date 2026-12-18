@@ -7,7 +7,7 @@
 Overclock is a small web app to keep track of your **overtime**, **on-call duty**, **time clock**, **paid leave**, **payslips** and **expense reports**, with the basic French labour rules built in: 25% / 50% overtime premiums, leave counted in working days, on-call allowance, net salary estimate.
 
 - **No install, no account, no server.** It's one static web page.
-- **Your data stays in your browser**, on your device (localStorage for entries, IndexedDB for files). Nothing is sent anywhere.
+- **Your data stays in your browser**, on your device (localStorage for entries, IndexedDB for files). Nothing is sent anywhere, unless you turn on the optional end-to-end encrypted sync.
 - **Bilingual**: French and English, switch any time with the button in the header.
 - Designed for phones, works on desktop, light and dark themes.
 - Ships with **fictitious demo data** and a **guided tour**: explore the app, then erase everything and let the **setup assistant** walk you through your own data.
@@ -63,8 +63,37 @@ Overclock is a set of static files: any web server can run it 24/7. The server n
 
 HTTPS matters: without it, phones may refuse to install the page on the home screen, and copying to the clipboard can be blocked.
 
-### Static hosting services
-Any static host works with no build step: **Cloudflare Pages**, **Netlify**, **Vercel**, **GitLab Pages**… Connect your fork, leave the build command empty, set the output directory to the repository root (`/`), then add your own domain in the service's DNS settings.
+### With a hosting provider (reachable from anywhere)
+Pick where your data lives:
+- **On your phone / browser** (default): any static host works and costs nothing.
+- **On the service**, synced across your devices: the host also runs the small sync module included in this repository. Data is **encrypted in your browser** with your sync key before it is sent, so the host only stores an unreadable blob. Attached files (PDFs, photos) stay on the device where you added them.
+
+| Service | Cost | Your data | Sync module |
+|---|---|---|---|
+| GitHub Pages | free | on the device | no |
+| Netlify, Vercel | free tier | on the device | no |
+| **Cloudflare Pages** | free tier | on the device **or** synced (Cloudflare KV) | `functions/api/sync.js` |
+| Shared web hosting with PHP: **OVHcloud**, **Gandi**, **o2switch**, **Infomaniak**, Hostinger… | paid | on the device **or** synced (files on the host) | `api/sync.php` |
+| Your own VPS (OVHcloud, Scaleway, Hetzner…) | paid | on the device **or** synced | `api/sync.php` with PHP-FPM |
+
+#### Cloudflare Pages (free, with sync)
+1. Fork this repository on GitHub.
+2. In the Cloudflare dashboard, create a **Pages** project and connect it to your fork with Git. Build command: *empty*. Output directory: `/`. The `functions/` folder is picked up automatically.
+3. Create a **KV namespace** (Storage → KV), then in the project settings add a **KV binding** named `OVERCLOCK` pointing to it.
+4. In the project's variables, add a **secret** `SYNC_TOKENS` holding your sync key (at least 12 characters, e.g. `openssl rand -hex 24`). Several people can share the instance: separate their keys with commas, each key gets its own storage.
+5. Redeploy, then add your **custom domain** in the project (if your domain uses Cloudflare DNS, the record is created for you; otherwise add the CNAME shown).
+6. In the app, on each device: **Settings → Sync across devices**, address `api/sync`, your key → **Turn on sync**.
+
+#### Shared PHP hosting (OVHcloud, Gandi, o2switch, Infomaniak…)
+1. Order a web hosting plan with PHP and attach your domain to it (if the domain is with the same provider, this is usually automatic; otherwise point an `A` record to the IP the provider gives you). Turn on the free Let's Encrypt **SSL certificate** in the provider's control panel.
+2. Upload the repository content to the public folder (often `www/`) with FTP/SFTP (e.g. FileZilla), or `git clone` it over SSH if your plan has SSH: `index.html`, `src/`, `api/`, `data/`.
+3. Copy `api/config.example.php` to `api/config.php` and put your key(s) in it. If you can, set `data_dir` to a folder **outside** `www/`; otherwise the provided `data/.htaccess` blocks direct access on Apache hosts.
+4. In the app: **Settings → Sync across devices**, address `api/sync.php`, your key → **Turn on sync**.
+
+#### Your own VPS
+Follow “On your own server” above, install `php-fpm`, uncomment the PHP line in `deploy/Caddyfile` (or the PHP block in `deploy/nginx.conf`) and create `api/config.php` as above. The Docker image serves the static app only (no sync).
+
+**Keep your sync key safe**: it also encrypts your data. If you lose it, the copy on the server can't be read anymore (the data on your devices is unaffected).
 
 ### First launch: tutorial for new users
 1. **Guided tour.** On first launch a short tutorial opens on top of the demo data (fictitious employee “Camille Martin”). Go through it, or tick **“Don't show at startup”** to hide it for good. You can open it again any time in **Settings → Help**.
@@ -151,6 +180,8 @@ src/demo.js       fictitious demo data
 src/app.js        UI, local storage, PDFs, exports
 docs/             screenshots (en/, fr/)
 deploy/           Caddy, nginx, Docker configs and update script
+api/sync.php      sync endpoint for PHP hosting
+functions/api/    sync endpoint for Cloudflare Pages
 ```
 
 Libraries loaded on demand from cdnjs: [pdf-lib](https://pdf-lib.js.org) (PDF generation), [PDF.js](https://mozilla.github.io/pdf.js/) (viewer), [ExcelJS](https://github.com/exceljs/exceljs) (Excel exports). You need a connection to generate a PDF or an Excel file.

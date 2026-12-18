@@ -1,0 +1,2 @@
+# Apache : interdit l'accès direct aux données
+Require all denied

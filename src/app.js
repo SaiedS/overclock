@@ -16,7 +16,7 @@
   // ---------- Stockage local (localStorage) ----------
   const KEY = 'overclock-data';
   let saveT = 0;
-  function persist() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
+  function persist() { if (typeof syncDirty === 'function') syncDirty(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
   function loadLocal() { try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) { Object.assign(S, c); return true; } } catch (e) { } return false; }
   function setStatus(txt, kind) { const el = $('#status'); el.textContent = txt; el.dataset.kind = kind || ''; }
   async function write(col, id, obj) {
@@ -242,7 +242,7 @@
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
     const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + k + '" type="' + type + '"' + (step ? ' step="' + step + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
     return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' +
-      helpCard() + notifCard() + 
+      helpCard() + syncCard() + notifCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
       sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + i + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + i + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + i + '" aria-label="Supprimer">×</button></div>').join('') +
       '<small class="muted">Chaque salaire s\'applique à partir de sa date. Taux horaire = brut ÷ 12 ÷ ' + esc(c.heuresMois) + ' h.</small></section>' +
@@ -1278,6 +1278,94 @@
     f.onclick = ev => { const x = ev.target.closest('[data-act=ptChoice]'); if (!x) return; const [ch, d] = x.dataset.k.split(':'); closeSheet(); setChoice(ch, d); };
   }
 
+  // ===================== Synchronisation (optionnelle) =====================
+  // Les données peuvent rester sur l'appareil (par défaut) ou être copiées sur un serveur pour être retrouvées
+  // sur tous tes appareils. Elles sont chiffrées dans le navigateur (AES-GCM, clé dérivée de ta clé de synchro) :
+  // le serveur ne stocke qu'un bloc illisible. Les fichiers joints (PDF, photos) restent sur l'appareil.
+  const SYNC_KEY = 'overclock-sync';
+  let SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }, syncApplying = false, syncT = 0, syncBusy = false, cryptoKey = null;
+  try { Object.assign(SYNC, JSON.parse(localStorage.getItem(SYNC_KEY) || '{}')); } catch (e) { }
+  const syncOn = () => !!(SYNC.url && SYNC.token);
+  const syncSave = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(SYNC)); } catch (e) { } };
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function syncKey() {
+    if (cryptoKey) return cryptoKey;
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(SYNC.token), 'PBKDF2', false, ['deriveKey']);
+    cryptoKey = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('overclock-sync-v1'), iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    return cryptoKey;
+  }
+  async function seal(obj) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await syncKey(), new TextEncoder().encode(JSON.stringify(obj))); return { v: 1, iv: b64(iv), ct: b64(new Uint8Array(ct)) }; }
+  async function unseal(box) { const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, await syncKey(), unb64(box.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
+  const snapshot = () => ({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg });
+  async function api(method, body) {
+    const r = await fetch(SYNC.url, { method, headers: Object.assign({ 'X-Overclock-Token': SYNC.token }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    let j = null; try { j = await r.json(); } catch (e) { }
+    if (r.status === 401) throw new Error('Clé de synchronisation refusée par le serveur');
+    if (!r.ok && r.status !== 409) throw new Error('Serveur injoignable (' + r.status + ')');
+    return { status: r.status, j: j || {} };
+  }
+  function syncStatus(txt, bad) { SYNC.err = bad ? txt : ''; syncSave(); if (syncOn()) setStatus(txt, bad ? 'warn' : 'ok'); }
+  function applyRemote(data) { syncApplying = true; Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {} }, data); persist(); syncApplying = false; render(); }
+  // Récupère la version du serveur ; en cas de modifications locales non envoyées, demande laquelle garder
+  async function syncPull(manual) {
+    if (!syncOn() || syncBusy) return; syncBusy = true; let next = null;
+    try {
+      const { j } = await api('GET');
+      if (!j.rev || j.rev === SYNC.rev) { if (SYNC.dirty) next = 'push'; else { syncStatus('Synchronisé'); if (manual) toast('Déjà à jour'); } }
+      else {
+        const data = await unseal(j.data);
+        let keep = 'srv';
+        if (SYNC.dirty && SYNC.rev) keep = await askMulti('Tes données ont changé sur cet appareil et sur un autre. Quelle version garder ?', [{ v: 'srv', label: 'Celle du serveur (autre appareil)' }, { v: 'loc', label: 'Celle de cet appareil', pri: true }, { v: null, label: 'Décider plus tard' }]);
+        if (keep === 'loc') { SYNC.rev = j.rev; syncSave(); next = 'push'; }
+        else if (keep === 'srv') { applyRemote(data); SYNC.rev = j.rev; SYNC.dirty = false; SYNC.at = Date.now(); syncStatus('Synchronisé'); if (manual) toast('Données récupérées du serveur'); }
+        else syncStatus('Synchro en attente', true);
+      }
+    } catch (e) { syncStatus(e.name === 'OperationError' ? 'Clé de chiffrement différente de celle des données du serveur' : e.message, true); }
+    finally { syncBusy = false; }
+    if (next === 'push') return syncPush();
+  }
+  async function syncPush() {
+    if (!syncOn() || syncBusy) return; syncBusy = true; let next = null;
+    try {
+      const { status, j } = await api('PUT', { base: SYNC.rev || 0, data: await seal(snapshot()) });
+      if (status === 409) next = 'pull';
+      else { SYNC.rev = j.rev; SYNC.dirty = false; SYNC.at = Date.now(); syncStatus('Synchronisé'); }
+    } catch (e) { syncStatus(e.message, true); }
+    finally { syncBusy = false; }
+    if (next === 'pull') return syncPull();
+  }
+  function syncDirty() { if (syncApplying || !syncOn()) return; SYNC.dirty = true; syncSave(); clearTimeout(syncT); syncT = setTimeout(syncPush, 1500); }
+  async function syncEnable(url, token, firstPush) {
+    SYNC = { url, token, rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave();
+    try {
+      const { j } = await api('GET');
+      if (j.rev) {
+        const ch = await askMulti('Le serveur contient déjà des données. Que faire ?', [{ v: 'srv', label: 'Récupérer les données du serveur', pri: true }, { v: 'loc', label: 'Les remplacer par celles de cet appareil' }, { v: null, label: 'Annuler' }]);
+        if (!ch) { SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; syncSave(); return false; }
+        if (ch === 'srv') { const data = await unseal(j.data); applyRemote(data); SYNC.rev = j.rev; SYNC.at = Date.now(); syncStatus('Synchronisé'); toast('Données récupérées du serveur'); return true; }
+        SYNC.rev = j.rev;
+      }
+      SYNC.dirty = true; syncSave(); await syncPush(); if (!SYNC.err) toast('Synchronisation activée'); return !SYNC.err;
+    } catch (e) { syncStatus(e.name === 'OperationError' ? 'Clé de chiffrement différente de celle des données du serveur' : e.message, true); toast(SYNC.err, true); return false; }
+  }
+  function syncCard() {
+    const on = syncOn(), when = SYNC.at ? new Date(SYNC.at).toLocaleString(L.LOC, { dateStyle: 'short', timeStyle: 'short' }) : '';
+    return '<section class="card"><div class="ct">Synchronisation entre appareils</div>' +
+      (on ? '<p class="small">' + (SYNC.err ? '<span class="neg">' + esc(SYNC.err) + '</span>' : 'Active · dernière synchro ' + esc(when || '–')) + '</p><p class="small muted">' + esc(SYNC.url) + '</p><div class="btns"><button class="btn" data-act="syncNow">Synchroniser maintenant</button><button class="btn" data-act="syncOff">Désactiver</button></div>'
+        : '<p class="small">Par défaut, tes données restent sur cet appareil. Si tu héberges Overclock avec son module de synchro (Cloudflare Pages, hébergement PHP, VPS…), tu peux les retrouver sur tous tes appareils. Elles sont chiffrées avant l\'envoi : le serveur ne peut pas les lire.</p>' +
+          '<label class="fld"><span>Adresse de synchro</span><input id="syUrl" placeholder="api/sync" value="' + esc(SYNC.url || (location.protocol.startsWith('http') ? 'api/sync' : '')) + '"><small>Cloudflare Pages : api/sync · hébergement PHP : api/sync.php</small></label>' +
+          '<label class="fld"><span>Clé de synchronisation</span><input id="syTok" type="password" autocomplete="off"><small>La même que sur le serveur, et sur tous tes appareils. Elle sert aussi à chiffrer : garde-la, sans elle les données du serveur sont illisibles.</small></label>' +
+          '<button class="btn pri" data-act="syncOn">Activer la synchronisation</button>') +
+      '<p class="small muted">Les fichiers joints (bulletins PDF, factures, photos) restent sur l\'appareil où tu les as ajoutés.</p></section>';
+  }
+  async function syncAction(a) {
+    if (a === 'syncOn') { const url = ($('#syUrl').value || '').trim(), tok = ($('#syTok').value || '').trim(); if (!url || tok.length < 12) return toast('Indique l\'adresse et une clé d\'au moins 12 caractères', true); await syncEnable(url, tok); render(); }
+    if (a === 'syncNow') { await syncPull(true); render(); }
+    if (a === 'syncOff') { if (!(await ask('Désactiver la synchronisation sur cet appareil ? Les données restent ici et sur le serveur.', 'Désactiver'))) return; SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); setStatus('Enregistré sur cet appareil', 'ok'); render(); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && syncOn()) syncPull(); });
+
   // ===================== Tutoriel et assistant de démarrage =====================
   const TUTO_KEY = 'overclock-tuto', WIZ_KEY = 'overclock-wizard';
   const TUTO = [
@@ -1370,6 +1458,7 @@
       if (a === 'resetAll') { resetAll(); return; }
       if (a === 'lang') { if (k !== L.LANG) I18N.setLang(k); return; }
       if (a === 'tuto') { openTuto(0); return; }
+      if (a === 'syncOn' || a === 'syncNow' || a === 'syncOff') { syncAction(a); return; }
       if (a === 'wizard') { let w = 0; try { w = +localStorage.getItem(WIZ_KEY) || 0; } catch (e) { } openWizard(w); return; }
       if (a === 'loadDemo') { ask('Remplacer tes données actuelles par les données de démonstration ?', 'Charger la démo').then(ok => ok && loadDemo(true)); return; }
       if (a === 'goFrais') { ui.view = 'frais'; ui.ndfOpen = null; saveUI(); render(); return; }
@@ -1783,6 +1872,7 @@
 
   // ---------- Démo et réinitialisation ----------
   function loadDemo(announce) {
+    if (syncOn()) { SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); }
     const D = window.makeDemo(L);
     Object.assign(S, { entries: D.entries, conges: D.conges, planning: D.planning, bulletins: {}, primes: D.primes, ndf: D.ndf, docs: D.docs, pointage: D.pointage || {}, cfg: D.cfg });
     const { d, prime } = derived();
@@ -1796,6 +1886,7 @@
   }
   async function resetAll() {
     if (!(await ask('Effacer toutes les données et fichiers de cette appli sur cet appareil ? Pense à exporter avant si besoin.', 'Tout effacer'))) return;
+    if (syncOn()) { SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); toast('Synchronisation désactivée sur cet appareil'); }
     const m = L.monthOf(L.todayISO()) + '-01';
     Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {}, cfg: Object.assign({}, DEFAULT_CFG, { entree: m, salaires: [{ from: m, brut: 36000 }] }) });
     try { await IDB.clear(); } catch (e) { }
@@ -1817,5 +1908,6 @@
   render();
   if (!hadCache) loadDemo(false); else { S.mode = 'local'; render(); }
   setStatus(cfg().demo ? 'Données de démonstration' : 'Enregistré sur cet appareil', cfg().demo ? 'warn' : 'ok');
+  if (syncOn()) { setStatus('Synchronisation…', 'ok'); syncPull(); }
   { let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { } if (!off && cfg().demo) setTimeout(() => { if (!$('#sheet').open) openTuto(0); }, 500); }
 })();

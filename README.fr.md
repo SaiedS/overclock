@@ -7,7 +7,7 @@
 Overclock est une petite application web pour suivre ses **heures supplémentaires**, ses **astreintes**, son **pointage**, ses **congés**, ses **bulletins de paie** et ses **notes de frais**, avec les règles françaises de base : majorations à 25 % / 50 %, congés en jours ouvrables, prime d'astreinte, estimation du net.
 
 - **Aucune installation, aucun compte, aucun serveur** : tout tient dans une page web.
-- **Les données restent dans ton navigateur**, sur ton appareil (localStorage pour les saisies, IndexedDB pour les fichiers). Rien n'est envoyé nulle part.
+- **Les données restent dans ton navigateur**, sur ton appareil (localStorage pour les saisies, IndexedDB pour les fichiers). Rien n'est envoyé nulle part, sauf si tu actives la synchronisation optionnelle, chiffrée de bout en bout.
 - **Bilingue** : français et anglais, bascule à tout moment avec le bouton en haut.
 - Pensée pour le téléphone, utilisable sur ordinateur, thème clair et sombre.
 - Livrée avec des **données de démonstration fictives** et une **visite guidée** : explore l'appli, puis efface tout et laisse l'**assistant de démarrage** t'accompagner pour saisir les tiennes.
@@ -63,8 +63,37 @@ Overclock n'est qu'un ensemble de fichiers statiques : n'importe quel serveur we
 
 Le HTTPS compte : sans lui, les téléphones peuvent refuser d'installer la page sur l'écran d'accueil, et la copie dans le presse-papiers peut être bloquée.
 
-### Services d'hébergement statique
-Tout hébergeur de sites statiques convient, sans étape de build : **Cloudflare Pages**, **Netlify**, **Vercel**, **GitLab Pages**… Connecte ton fork, laisse la commande de build vide, indique la racine du dépôt (`/`) comme dossier de sortie, puis ajoute ton propre domaine dans les réglages DNS du service.
+### Avec un hébergeur (accessible partout)
+Choisis où vivent tes données :
+- **Sur ton téléphone / navigateur** (par défaut) : n'importe quel hébergeur statique convient, gratuitement.
+- **Sur le service**, synchronisées entre tes appareils : l'hébergeur fait aussi tourner le petit module de synchro fourni dans ce dépôt. Les données sont **chiffrées dans ton navigateur** avec ta clé de synchro avant l'envoi : l'hébergeur ne stocke qu'un bloc illisible. Les fichiers joints (PDF, photos) restent sur l'appareil où tu les as ajoutés.
+
+| Service | Prix | Tes données | Module de synchro |
+|---|---|---|---|
+| GitHub Pages | gratuit | sur l'appareil | non |
+| Netlify, Vercel | offre gratuite | sur l'appareil | non |
+| **Cloudflare Pages** | offre gratuite | sur l'appareil **ou** synchronisées (Cloudflare KV) | `functions/api/sync.js` |
+| Hébergement web mutualisé avec PHP : **OVHcloud**, **Gandi**, **o2switch**, **Infomaniak**, Hostinger… | payant | sur l'appareil **ou** synchronisées (fichiers chez l'hébergeur) | `api/sync.php` |
+| Ton propre VPS (OVHcloud, Scaleway, Hetzner…) | payant | sur l'appareil **ou** synchronisées | `api/sync.php` avec PHP-FPM |
+
+#### Cloudflare Pages (gratuit, avec synchro)
+1. Fork ce dépôt sur GitHub.
+2. Dans le tableau de bord Cloudflare, crée un projet **Pages** relié à ton fork par Git. Commande de build : *vide*. Dossier de sortie : `/`. Le dossier `functions/` est détecté tout seul.
+3. Crée un **espace de noms KV** (Storage → KV), puis dans les réglages du projet ajoute une **liaison KV** nommée `OVERCLOCK` vers cet espace.
+4. Dans les variables du projet, ajoute un **secret** `SYNC_TOKENS` contenant ta clé de synchro (au moins 12 caractères, par exemple `openssl rand -hex 24`). Plusieurs personnes peuvent partager l'instance : sépare leurs clés par des virgules, chaque clé a son propre espace.
+5. Redéploie, puis ajoute ton **domaine personnalisé** dans le projet (si ton domaine utilise le DNS Cloudflare, l'enregistrement est créé tout seul ; sinon ajoute le CNAME indiqué).
+6. Dans l'appli, sur chaque appareil : **Réglages → Synchronisation entre appareils**, adresse `api/sync`, ta clé → **Activer la synchronisation**.
+
+#### Hébergement mutualisé PHP (OVHcloud, Gandi, o2switch, Infomaniak…)
+1. Prends une offre d'hébergement web avec PHP et rattache-lui ton domaine (automatique en général si le domaine est chez le même hébergeur ; sinon un enregistrement `A` vers l'IP fournie). Active le **certificat SSL** Let's Encrypt gratuit dans l'espace client.
+2. Envoie le contenu du dépôt dans le dossier public (souvent `www/`) par FTP/SFTP (FileZilla par exemple), ou fais un `git clone` en SSH si ton offre le permet : `index.html`, `src/`, `api/`, `data/`.
+3. Copie `api/config.example.php` en `api/config.php` et mets-y ta ou tes clés. Si possible, indique dans `data_dir` un dossier **en dehors** de `www/` ; sinon le fichier `data/.htaccess` fourni bloque l'accès direct sur les hébergements Apache.
+4. Dans l'appli : **Réglages → Synchronisation entre appareils**, adresse `api/sync.php`, ta clé → **Activer la synchronisation**.
+
+#### Ton propre VPS
+Suis « Sur ton propre serveur » plus haut, installe `php-fpm`, décommente la ligne PHP de `deploy/Caddyfile` (ou le bloc PHP de `deploy/nginx.conf`) et crée `api/config.php` comme ci-dessus. L'image Docker ne sert que l'appli statique (pas de synchro).
+
+**Garde ta clé de synchro précieusement** : elle chiffre aussi tes données. Si tu la perds, la copie du serveur devient illisible (les données sur tes appareils ne sont pas touchées).
 
 ### Premier lancement : tutoriel pour les nouveaux utilisateurs
 1. **Visite guidée.** Au premier lancement, un court tutoriel s'ouvre par-dessus les données de démo (salariée fictive « Camille Martin »). Parcours-le, ou coche **« Ne plus afficher au démarrage »** pour le masquer définitivement. Tu peux le rouvrir à tout moment dans **Réglages → Aide**.
@@ -151,6 +180,8 @@ src/demo.js       données de démonstration fictives
 src/app.js        interface, stockage local, PDF, exports
 docs/             captures d'écran (en/, fr/)
 deploy/           configurations Caddy, nginx, Docker et script de mise à jour
+api/sync.php      synchro pour hébergement PHP
+functions/api/    synchro pour Cloudflare Pages
 ```
 
 Bibliothèques chargées à la demande depuis cdnjs : [pdf-lib](https://pdf-lib.js.org) (génération des PDF), [PDF.js](https://mozilla.github.io/pdf.js/) (visionneuse), [ExcelJS](https://github.com/exceljs/exceljs) (exports Excel). Il faut donc être connecté pour générer un PDF ou un fichier Excel.

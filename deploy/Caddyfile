@@ -3,10 +3,12 @@
 overclock.example.com {
 	root * /var/www/overclock
 	encode zstd gzip
+	# Synchro entre appareils (api/sync.php) : décommente si PHP-FPM est installé (apt install php-fpm)
+	# php_fastcgi unix//run/php/php-fpm.sock
 	file_server
 
 	# Ne servir que l'appli (pas le dossier .git ni les fichiers de déploiement)
-	@hidden path /.git* /deploy/* /docs/*
+	@hidden path /.git* /deploy/* /docs/* /data/* /api/config*
 	respond @hidden 404
 
 	header {

@@ -1,0 +1,4 @@
+# Apache (hébergements mutualisés) : config.php ne doit jamais être servi tel quel
+<Files "config.php">
+  Require all denied
+</Files>
