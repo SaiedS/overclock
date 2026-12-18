@@ -132,3 +132,4 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 .neg{color:var(--bad)}.pos{color:var(--ok)}.ptsolde{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}.ptsolde .lnk{margin-left:auto}
 .sv.big{font-size:34px;font-weight:700;margin:4px 0}.btn.on{outline:2px solid var(--acc);outline-offset:1px}.rv small.neg,.rv small.pos{display:block;font-weight:600}
+.btns.col{flex-direction:column;align-items:stretch}

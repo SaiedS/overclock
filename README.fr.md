@@ -53,6 +53,7 @@ Tu peux recharger la démo à tout moment depuis **Réglages → Données**.
 - Historique par jour : temps travaillé, pauses, temps WC ; chaque pointage se corrige.
 - **Solde d'heures** : chaque jour pointé compte travaillé − attendu (7 h par défaut, la moitié pour une demi-journée de congé, rien le week-end et les jours fériés). Une journée courte te met en négatif, une journée plus longue la rattrape.
 - Quand une journée dépasse, tu choisis ce que devient ce temps : **heure sup** (payée, elle sort du solde : un retard reste à rattraper), **temps de travail** (reste dans le solde et rattrape les jours plus courts) ou **ignorer** (non compté).
+- **Une heure sup demande l'accord de l'employeur.** Elle n'est due que si ton employeur l'a demandée ou autorisée avant, même implicitement. Quand tu transformes un dépassement en heure sup, l'appli te demande si elle est autorisée ; sinon, elle te prévient, te propose plutôt de la compter en temps de travail, et la marque « non autorisée » si tu la notes quand même.
 - **Résumé par jour, par semaine et par mois** dans Récap → Temps de travail, avec le solde global et les jours à traiter.
 
 ![Temps de travail](docs/fr/working-time.png)

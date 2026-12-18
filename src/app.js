@@ -116,7 +116,7 @@
     }
     const pl = (e.plages || []).filter(p => p[0]).map(L.fmtPlage).join(' / ');
     const desc = e.type === 'astreinte' ? [e.client, e.desc].filter(Boolean).join(' · ') : e.desc;
-    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + e.type + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + '</span></button>';
+    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + e.type + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + '</span></button>';
   }
 
   function vList() {
@@ -148,6 +148,8 @@
     const bul = S.bulletins[m];
     const pr = prime.prime[m] || 0;
     let html = monthNav('month', m);
+    { const hs = arr(S.entries).filter(e => e.type === 'hs' && (e.paie || L.monthOf(e.date)) === m), no = hs.filter(e => e.autorise === 'non').reduce((s2, e) => s2 + (+e.duree || 0), 0), tbc = hs.filter(e => e.autorise === '').reduce((s2, e) => s2 + (+e.duree || 0), 0);
+      if (no || tbc) html += '<section class="card rmd"><div>' + (no ? '⚠ ' + esc(L.fmtMin(no)) + ' d\'heures sup non autorisées par ton employeur : elles risquent de ne pas être payées. ' : '') + (tbc ? esc(L.fmtMin(tbc)) + ' d\'heures sup encore à faire valider.' : '') + '</div></section>'; }
     html += '<section class="card"><div class="grid3">' + stat('à 25 %', L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat('à 50 %', L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + stat('Prime astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j') + '</div>' +
       '<div class="hrow muted">Taux horaire ' + esc(rec.taux.toLocaleString(L.LOC)) + ' € · HS 25 % ' + esc(rec.eur25.toLocaleString(L.LOC)) + ' € · HS 50 % ' + esc(rec.eur50.toLocaleString(L.LOC)) + ' €</div>' +
       '<div class="hrow"><b>Total variable estimé : ' + esc(L.fmtEur(rec.montantHS + pr)) + '</b></div></section>';
@@ -1220,11 +1222,13 @@
       '<div class="small muted">Heure sup : payée, elle ne rattrape pas un retard. Temps de travail : compte dans ton solde et rattrape les jours plus courts. Ignorer : pas compté.</div>' + cur + '</div>';
   }
   async function setChoice(choice, iso) {
+    let auth = null;
+    if (choice === 'cree') { auth = await hsAuthCheck(true); if (!auth) return; if (auth === 'compte') return setChoice('compte', iso); }
     const p = Object.assign({ ev: [] }, (S.pointage || {})[iso] || {}); delete p.id; p.hs = choice;
     await write('pointage', iso, p);
     if (choice === 'cree') {
       const b = dayBal(iso), over = b.over - b.hsMin;
-      if (over > 0) { const from = L.toMin(b.c.last) - over; formHS(null, { date: iso, plages: [[L.pad(Math.floor(from / 60)) + ':' + L.pad(from % 60), b.c.last]], duree: over, desc: t('Dépassement de la journée (pointage)') }); }
+      if (over > 0) { const from = L.toMin(b.c.last) - over; formHS(null, { date: iso, plages: [[L.pad(Math.floor(from / 60)) + ':' + L.pad(from % 60), b.c.last]], duree: over, desc: t('Dépassement de la journée (pointage)'), autorise: auth }); }
     } else toast(choice === 'compte' ? 'Ajouté à ton temps de travail' : 'Dépassement ignoré');
   }
   function soldeLine() {
@@ -1408,6 +1412,23 @@
       d.showModal();
     });
   }
+  function askMulti(msg, btns) {
+    return new Promise(res => {
+      const d = $('#ask'); d.innerHTML = '<p>' + esc(msg) + '</p><div class="btns col">' + btns.map((b, i) => '<button class="btn' + (b.pri ? ' pri' : '') + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('') + '</div>';
+      d.onclick = ev => { const b = ev.target.closest('[data-i]'); if (!b) return; d.close(); res(btns[+b.dataset.i].v); };
+      d.oncancel = () => res(null);
+      d.showModal();
+    });
+  }
+  const HS_AUTH_HELP = 'Une heure sup n\'est due que si ton employeur l\'a demandée ou autorisée avant, même implicitement (ou si la charge de travail confiée l\'imposait). Sans accord, c\'est du temps fait de ton plein gré : mieux vaut ne pas la compter.';
+  // Demande si l'heure sup a été autorisée ; renvoie 'oui', 'non' (notée quand même), 'compte' (passer en temps de travail) ou null (annulé)
+  async function hsAuthCheck(withCompte) {
+    const a = await askMulti('Ton employeur a-t-il demandé ou autorisé cette heure sup avant que tu la fasses ?', [{ v: 'oui', label: 'Oui, elle est autorisée', pri: true }, { v: 'non', label: 'Non' }, { v: null, label: 'Annuler' }]);
+    if (a !== 'non') return a;
+    const btns = [{ v: null, label: 'Annuler' }, { v: 'non', label: 'La noter quand même' }];
+    if (withCompte) btns.splice(1, 0, { v: 'compte', label: 'Mettre en temps de travail', pri: true });
+    return askMulti('Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. Tu peux la noter pour ton suivi, mais ce n\'est pas conseillé : fais-la d\'abord valider.', btns);
+  }
   // ---------- Formulaires ----------
   const sheet = () => $('#sheet');
   function openSheet(title, body, onSave, onDelete) {
@@ -1470,12 +1491,15 @@
       '<div class="fld"><span>Plages horaires</span><div class="plwrap">' + plagesHTML(e.plages) + '</div><small id="calcd"></small></div>' +
       fld('Durée retenue', '<input name="duree" inputmode="text" placeholder="ex. 1h, 1h30, 2" value="' + esc(durStr(e.duree)) + '">', 'C\'est cette durée qui compte. Par défaut : la durée des plages.') +
       '<div class="quick"><button type="button" class="chip" data-q="exact">Durée exacte</button><button type="button" class="chip" data-q="down">Heure inférieure</button><button type="button" class="chip" data-q="up">Heure entamée</button></div>' +
+      fld('Autorisée par ton employeur ?', '<select name="autorise">' + [['', 'À confirmer'], ['oui', 'Oui, demandée ou autorisée'], ['non', 'Non']].map(([v, l]) => '<option value="' + v + '"' + ((e.autorise ?? (id ? 'oui' : '')) === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>', HS_AUTH_HELP) +
       fld('Description', '<textarea name="desc" rows="3">' + esc(e.desc) + '</textarea>') +
       fld('Mois de paie', '<input type="month" name="paie" value="' + esc(e.paie || L.monthOf(e.date)) + '">', 'Change-le si la ligne doit partir sur un autre récap.'),
       async form => {
         const pl = readPlages(form); const auto = L.plagesMin(pl); const dur = parseDur(fv(form, 'duree')) ?? auto;
         if (!dur) { toast('Indique une plage ou une durée', true); return false; }
-        const obj = { type: 'hs', date: fv(form, 'date'), plages: pl, duree: dur, desc: fv(form, 'desc'), paie: fv(form, 'paie') || L.monthOf(fv(form, 'date')), source: e.source || 'appli' };
+        const au = fv(form, 'autorise');
+        if (au === 'non' && e.autorise !== 'non' && !(await ask('Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. La noter quand même ?', 'La noter quand même'))) return false;
+        const obj = { type: 'hs', autorise: au, date: fv(form, 'date'), plages: pl, duree: dur, desc: fv(form, 'desc'), paie: fv(form, 'paie') || L.monthOf(fv(form, 'date')), source: e.source || 'appli' };
         const ok = await write('entries', id || newId('h'), obj); if (ok) toast('Heure sup enregistrée'); return ok !== false;
       }, id ? () => write('entries', id, null) : null);
     let durTouched = !!id;

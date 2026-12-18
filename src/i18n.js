@@ -156,6 +156,12 @@
     'Ajouté à ton temps de travail': 'Added to your working time', 'Dépassement ignoré': 'Extra time ignored', 'Détail': 'Details', 'Tu es à l\'équilibre.': 'You are even.', 'non pointé': 'not clocked', 'en cours': 'in progress', 'à choisir': 'to decide',
     'Modifier le pointage': 'Edit clock events', 'Choix :': 'Choice:', 'Aucun pointage ce jour-là.': 'No clock events that day.',
     'Seuls les jours pointés et terminés comptent. Attendu :': 'Only clocked and finished days count. Expected:',
+    // Autorisation des heures sup
+    'Ton employeur a-t-il demandé ou autorisé cette heure sup avant que tu la fasses ?': 'Did your employer request or authorise this overtime before you did it?', 'Oui, elle est autorisée': 'Yes, it is authorised', 'Non': 'No', 'La noter quand même': 'Record it anyway', 'Mettre en temps de travail': 'Count it as working time',
+    'Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. Tu peux la noter pour ton suivi, mais ce n\'est pas conseillé : fais-la d\'abord valider.': 'Without your employer\'s approval, this overtime may not be paid: it counts as time worked of your own accord. You can record it for your own tracking, but it is not advisable: get it approved first.',
+    'Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. La noter quand même ?': 'Without your employer\'s approval, this overtime may not be paid: it counts as time worked of your own accord. Record it anyway?',
+    'Autorisée par ton employeur ?': 'Authorised by your employer?', 'À confirmer': 'To be confirmed', 'Oui, demandée ou autorisée': 'Yes, requested or authorised', 'non autorisée': 'not authorised', 'à valider': 'to approve',
+    'Une heure sup n\'est due que si ton employeur l\'a demandée ou autorisée avant, même implicitement (ou si la charge de travail confiée l\'imposait). Sans accord, c\'est du temps fait de ton plein gré : mieux vaut ne pas la compter.': 'Overtime is only owed if your employer requested or authorised it beforehand, even implicitly (or if the workload you were given required it). Without approval, it is time worked of your own accord: better not to count it.',
     'Bulletins': 'Payslips', 'Voir le bulletin (PDF)': 'View payslip (PDF)', 'Voir tous les bulletins PDF': 'View all payslip PDFs', 'Bulletin PDF': 'Payslip PDF', 'Pas encore de PDF pour ce mois': 'No PDF for this month yet', 'Voir': 'View',
     'Remplacer le PDF': 'Replace PDF', 'Joindre le PDF': 'Attach PDF', 'Enregistre le bulletin pour joindre son PDF.': 'Save the payslip to attach its PDF.', 'Bulletin PDF enregistré': 'Payslip PDF saved', '· PDF': '· PDF',
   };
@@ -191,6 +197,7 @@
     [/^Semaine (\d.*) \/ (.+)$/, 'Week $1 / $2'], [/^(\d+) dépassements? à traiter$/, (_, n) => n + (n != 1 ? ' extra-time days to settle' : ' extra-time day to settle')], [/^ : choisis heure sup, temps de travail ou ignorer\.$/, ': choose overtime, working time or ignore.'],
     [/^\. Que faire de ce temps \?$/, '. What should this time count as?'], [/^ \((.+) d'heure sup saisie\)$/, ' ($1 of overtime entered)'],
     [/^Seuls les jours pointés et terminés comptent\. Attendu : (.+) par jour ouvré, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les jours de congé\. Une heure sup créée sort du solde\.$/, 'Only clocked and finished days count. Expected: $1 per working day, half for a half day of leave, nothing on weekends, public holidays and leave days. Overtime you create leaves the balance.'],
+    [/^⚠ (.+) d'heures sup non autorisées par ton employeur : elles risquent de ne pas être payées\.(?: (.+) d'heures sup encore à faire valider\.)?$/, (_, a, b) => '⚠ ' + a + ' of overtime not authorised by your employer: it may not be paid.' + (b ? ' ' + b + ' of overtime still to be approved.' : '')], [/^(.+) d'heures sup encore à faire valider\.$/, '$1 of overtime still to be approved.'],
     [/^Bulletin de paie (.+)$/, 'Payslip $1'],
     [/^Bulletin (.+) enregistré et rempli depuis le PDF$/, 'Payslip $1 saved and filled from the PDF'],
   ];

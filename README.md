@@ -53,6 +53,7 @@ You can reload the demo at any time from **Settings → Data**.
 - Daily history with worked time, breaks and restroom time; every event can be corrected.
 - **Hours balance**: each clocked day counts worked − expected (7 h by default, half on a half day of leave, nothing on weekends and holidays). A short day puts you in the negative, a longer day makes it up.
 - When a day runs longer, you choose what the extra time becomes: **overtime** (paid, leaves the balance, so a shortfall still has to be made up), **working time** (stays in the balance and makes up for shorter days) or **ignore** (not counted).
+- **Overtime needs your employer's approval.** In France, overtime is only owed if your employer requested or authorised it beforehand, even implicitly. When you turn extra time into overtime, the app asks whether it was authorised; if not, it warns you, suggests counting it as working time instead, and marks it “not authorised” if you record it anyway.
 - **Summary by day, week and month** in Summary → Working time, with the overall balance and the days still to settle.
 
 ![Working time](docs/en/working-time.png)
