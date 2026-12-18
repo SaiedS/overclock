@@ -59,8 +59,36 @@ const L = (() => {
 
   // Majorations : par semaine civile (lun → dim), dans l'ordre chronologique, 8 premières h à 25 %, ensuite 50 %
   function startKey(e) { const p = (e.plages || [])[0]; return e.date + 'T' + (p && p[0] ? p[0] : '99:99'); }
+
+  // ---------- Conventions collectives ----------
+  // Règles par défaut de chaque convention. Les réglages de l'utilisateur (tauxHS1, tauxHS2, seuil25, contingent)
+  // les remplacent quand ils sont renseignés (accord d'entreprise, usage…). Sources : Code du travail (L3121-33, L3121-36),
+  // CCN Syntec IDCC 1486 (art. 6.2 contingent, congés d'ancienneté), CCN Métallurgie IDCC 3248 (art. 99, congés d'ancienneté).
+  const CONVENTIONS = {
+    syntec: { nom: 'Syntec (IDCC 1486)', taux1: 25, taux2: 50, seuil: 8, contingent: { etam: 130, cadre: 220 }, anciennete: [[5, 1], [10, 2], [15, 3], [20, 4]], primeVacances: true },
+    legal: { nom: 'Code du travail (sans convention)', taux1: 25, taux2: 50, seuil: 8, contingent: 220, anciennete: [] },
+    metallurgie: { nom: 'Métallurgie (IDCC 3248)', taux1: 25, taux2: 50, seuil: 8, contingent: 220, anciennete: [[2, 1], [2, 2, 45], [20, 3, 56]] },
+    autre: { nom: 'Autre convention ou accord d\'entreprise', taux1: 25, taux2: 50, seuil: 8, contingent: 220, anciennete: [] }
+  };
+  function rules(cfg) {
+    const key = CONVENTIONS[cfg.convention] ? cfg.convention : 'syntec', c = CONVENTIONS[key];
+    const num = (v, d) => v === '' || v == null || isNaN(+v) ? d : +v;
+    const cont = typeof c.contingent === 'object' ? c.contingent[cfg.statut === 'etam' ? 'etam' : 'cadre'] : c.contingent;
+    return { key, nom: c.nom, taux1: Math.max(10, num(cfg.tauxHS1, c.taux1)), taux2: Math.max(10, num(cfg.tauxHS2, c.taux2)), seuil: Math.max(0, num(cfg.seuil25, c.seuil)), contingent: Math.max(0, num(cfg.contingent, cont)), anciennete: c.anciennete, primeVacances: !!c.primeVacances };
+  }
+  // Jours de congés d'ancienneté acquis à une date (ancienneté et, si la convention le prévoit, âge)
+  function ancienneteDays(cfg, iso) {
+    if (!cfg.entree) return 0;
+    const yrs = (a, b) => { let y = +b.slice(0, 4) - +a.slice(0, 4); if (b.slice(5) < a.slice(5)) y--; return y; };
+    const anc = yrs(cfg.entree, iso), age = cfg.naissance ? yrs(cfg.naissance, iso) : null;
+    let d = 0; for (const [a, j, minAge] of rules(cfg).anciennete) if (anc >= a && (!minAge || (age != null && age >= minAge))) d = Math.max(d, j);
+    return d;
+  }
+  // Heures sup (et interventions comptées en heures sup) sur une année civile, pour le contingent
+  function hsYear(entries, year) { return entries.filter(e => !e.exclu && (e.type === 'hs' || e.type === 'astreinte') && String(e.date).slice(0, 4) === String(year)).reduce((s, e) => s + (+e.duree || 0), 0) / 60; }
+
   function majorations(entries, cfg) {
-    const seuil = (cfg.seuil25 ?? 8);
+    const seuil = rules(cfg).seuil;
     const list = entries.filter(e => !e.exclu).slice().sort((a, b) => startKey(a) < startKey(b) ? -1 : startKey(a) > startKey(b) ? 1 : (a.id < b.id ? -1 : 1));
     const cum = {}, res = {};
     for (const e of list) {
@@ -111,6 +139,8 @@ const L = (() => {
     const start = monthOf(cfg.entree || '2024-01-01');
     for (let m = start; m <= asOfMonth; m = addMonths(m, 1)) P(periodOf(m)).acq += (cfg.cpMois ?? 2.5);
     if (cfg.cpDepart) P(periodOf(start)).acq += +cfg.cpDepart;
+    // congés d'ancienneté : crédités au début de chaque période (1er juin) selon l'ancienneté à cette date
+    for (let y = periodOf(start); y <= periodOf(asOfMonth); y++) { const d = ancienneteDays(cfg, y + '-06-01'); if (d) { P(y).acq += d; P(y).anc = d; } }
     const days = [];
     const byMonth = {}, specialByMonth = {};
     let avenir = 0;
@@ -147,7 +177,7 @@ const L = (() => {
       if (e.type === 'hs') hHS += e.duree / 60; else hAst += e.duree / 60;
     }
     const t = taux(cfg, m + '-01');
-    const eur25 = Math.round(t * 1.25 * 10000) / 10000, eur50 = Math.round(t * 1.5 * 10000) / 10000;
+    const R = rules(data.cfg), eur25 = Math.round(t * (1 + R.taux1 / 100) * 10000) / 10000, eur50 = Math.round(t * (1 + R.taux2 / 100) * 10000) / 10000;
     const montantHS = Math.round((h25 * eur25 + h50 * eur50) * 100) / 100;
     return { m, list, weeks: Object.values(weeks).sort((a, b) => a.week < b.week ? -1 : 1), h25, h50, hHS, hAst, taux: t, eur25, eur50, montantHS, maj };
   }
@@ -187,17 +217,17 @@ const L = (() => {
       if (ast) L2.push(T.ast + fmtMin(ast));
       const tot = w.h25 + w.h50;
       const parts = [];
-      if (w.h25) parts.push(T.h(w.h25, 25));
-      if (w.h50) parts.push(T.h(w.h50, 50));
+      if (w.h25) parts.push(T.h(w.h25, rules(cfg).taux1));
+      if (w.h50) parts.push(T.h(w.h50, rules(cfg).taux2));
       L2.push('→ ' + fmtH(tot) + T.over + parts.join(T.and), '');
     }
     L2.push(T.tot(MOIS[+rec.m.slice(5) - 1]));
-    L2.push(T.th(rec.h25, 25));
-    if (rec.h50) L2.push(T.th(rec.h50, 50));
+    L2.push(T.th(rec.h25, rules(cfg).taux1));
+    if (rec.h50) L2.push(T.th(rec.h50, rules(cfg).taux2));
     L2.push('', T.bye, cfg.signature || '');
     return L2.join('\n');
   }
 
-  return { LANG, LOC, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, monthRecap, mailText };
+  return { LANG, LOC, CONVENTIONS, rules, ancienneteDays, hsYear, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, monthRecap, mailText };
 })();
 if (typeof module !== 'undefined') module.exports = L;

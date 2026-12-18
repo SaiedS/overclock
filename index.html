@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Overclock</title>
 <meta name="description" content="Overclock — overtime, on-call, leave and expense tracker. Suivi des heures sup, astreintes, congés et notes de frais. Local-first: data stays in your browser.">
 <meta name="theme-color" content="#2f5bea">
@@ -30,6 +32,6 @@
 <script src="src/logic.js"></script>
 <script src="src/demo.js"></script>
 <script src="src/app.js"></script>
-<script>(function(){var b=document.getElementById('langBtn');b.textContent=I18N.lang==='fr'?'EN':'FR';b.onclick=function(){I18N.setLang(I18N.lang==='fr'?'en':'fr')}})();</script>
+<script src="src/boot.js"></script>
 </body>
 </html>

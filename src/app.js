@@ -9,6 +9,8 @@
   const saveUI = () => { try { sessionStorage.setItem('overclock-ui', JSON.stringify({ view: ui.view, filter: ui.filter, recapTab: ui.recapTab })); } catch (e) { } };
 
   const cfg = () => Object.assign({}, DEFAULT_CFG, S.cfg || {});
+  // Taux de majoration des heures sup selon la convention (ou l'accord) choisi
+  const rate1 = () => L.rules(cfg()).taux1, rate2 = () => L.rules(cfg()).taux2, rl = n => 'à ' + (n === 1 ? rate1() : rate2()) + ' %';
   const arr = o => Object.entries(o).map(([id, v]) => Object.assign({ id }, v));
   const data = () => ({ entries: arr(S.entries), conges: arr(S.conges), planning: arr(S.planning), primes: arr(S.primes || {}), bulletins: S.bulletins, cfg: cfg() });
   const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -17,10 +19,62 @@
   const KEY = 'overclock-data';
   let saveT = 0;
   function persist() { if (typeof syncDirty === 'function') syncDirty(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
-  function loadLocal() { try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) { Object.assign(S, c); return true; } } catch (e) { } return false; }
+  // ---------- Assainissement des données externes (fichier importé, serveur, stockage local) ----------
+  // Copie profonde sans clés dangereuses (__proto__, constructor, prototype), profondeur et tailles bornées,
+  // identifiants limités à des caractères sûrs. Rien n'est jamais évalué : les données restent des données.
+  const COLS = ['entries', 'conges', 'planning', 'bulletins', 'primes', 'ndf', 'docs', 'pointage'];
+  const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const ID_RX = /^[A-Za-z0-9_.:-]{1,80}$/;
+  // Format attendu de certains champs, selon leur nom : une valeur qui ne respecte pas le format est vidée
+  const FMT = { date: /^\d{4}-\d{2}-\d{2}$/, month: /^\d{4}-\d{2}$/, time: /^\d{1,2}:\d{2}$/, code: /^[\p{L}\w -]{0,40}$/u };
+  const FIELD = { date: 'date', from: 'date', to: 'date', entree: 'date', naissance: 'date', remise: 'date', mois: 'month', paie: 'month', t: 'time', type: 'code', kind: 'code', cat: 'code', statut: 'code', k: 'code', demi: 'code', hs: 'code', autorise: 'code', convention: 'code', cle: 'code', theme: 'code' };
+  function clean(v, depth, key) {
+    if (depth > 8) return undefined;
+    if (v === null || typeof v === 'boolean') return v;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+    if (typeof v === 'string') {
+      const f = FIELD[key]; if (f && v !== '' && !FMT[f].test(v)) return '';
+      return v.length > 2000000 ? v.slice(0, 2000000) : v;
+    }
+    if (Array.isArray(v)) {
+      if (key === 'plages') return v.slice(0, 50).filter(Array.isArray).map(pl => pl.slice(0, 2).map(x => typeof x === 'string' && (x === '' || FMT.time.test(x)) ? x : ''));
+      return v.slice(0, 5000).map(x => clean(x, depth + 1, key)).filter(x => x !== undefined);
+    }
+    if (typeof v === 'object') {
+      const o = {}; let n = 0;
+      for (const k of Object.keys(v)) { if (BAD_KEYS.has(k) || k.length > 100 || ++n > 20000) continue; const x = clean(v[k], depth + 1, k); if (x !== undefined) o[k] = x; }
+      return o;
+    }
+    return undefined;
+  }
+  const REQ = { entries: ['date', 'type'], conges: ['from'], planning: ['from', 'to'], ndf: ['mois'] };
+  function cleanCol(col, obj) {
+    const out = {};
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+    for (const [id, v] of Object.entries(obj)) {
+      if (!ID_RX.test(id) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      if (col === 'pointage' && !/^\d{4}-\d{2}-\d{2}$/.test(id)) continue;
+      const c = clean(v, 1); if (!c) continue;
+      const need = REQ[col]; if (need && need.some(k => !c[k])) continue; // enregistrement inutilisable : ignoré
+      if ((col === 'planning' || col === 'conges') && c.to && (c.to < c.from || (Date.parse(c.to) - Date.parse(c.from)) / 864e5 > 400)) continue;
+      out[id] = c;
+    }
+    return out;
+  }
+  function cleanData(d) {
+    const o = {};
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return o;
+    for (const c of COLS) if (c in d) o[c] = cleanCol(c, d[c]);
+    const cfgIn = d.cfg || d.config;
+    if (cfgIn && typeof cfgIn === 'object' && !Array.isArray(cfgIn)) o.cfg = clean(cfgIn, 1);
+    return o;
+  }
+  function loadLocal() { try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) { Object.assign(S, cleanData(c)); return true; } } catch (e) { } return false; }
   function setStatus(txt, kind) { const el = $('#status'); el.textContent = txt; el.dataset.kind = kind || ''; }
   async function write(col, id, obj) {
     if (obj && typeof obj === 'object' && 'id' in obj) { obj = Object.assign({}, obj); delete obj.id; }
+    if (obj && typeof obj === 'object') obj = clean(obj, 1); // même contrôle que pour les données importées
+    if (col !== 'config' && !ID_RX.test(String(id))) return false;
     if (col === 'config') S.cfg = obj; else if (obj === null) delete S[col][id]; else S[col][id] = obj;
     persist(); if (!$('#sheet').open) render(); else pendingRender = true;
     return true;
@@ -66,7 +120,7 @@
   }
 
   function monthNav(id, m) {
-    return '<div class="mnav"><button data-act="mprev" data-k="' + id + '" aria-label="Mois précédent">‹</button><span>' + esc(L.monthLabel(m)) + '</span><button data-act="mnext" data-k="' + id + '" aria-label="Mois suivant">›</button></div>';
+    return '<div class="mnav"><button data-act="mprev" data-k="' + esc(id) + '" aria-label="Mois précédent">‹</button><span>' + esc(L.monthLabel(m)) + '</span><button data-act="mnext" data-k="' + esc(id) + '" aria-label="Mois suivant">›</button></div>';
   }
   function stat(label, value, sub, cls) { return '<div class="stat ' + (cls || '') + '"><div class="sl">' + esc(label) + '</div><div class="sv">' + esc(value) + '</div>' + (sub ? '<div class="ss">' + esc(sub) + '</div>' : '') + '</div>'; }
 
@@ -88,9 +142,9 @@
     const recent = d.entries.concat(d.conges.map(x => Object.assign({ type: 'conge', date: x.from }, x))).sort((a, b) => (b.date + (b.id || '')) < (a.date + (a.id || '')) ? -1 : 1).slice(0, 6);
     return remindersHTML() + ptCard() + monthNav('month', m) +
       '<section class="card hero"><div class="hl">Heures majorées · paie de ' + esc(L.monthLabel(m)) + '</div>' +
-      '<div class="grid2">' + stat('à 25 %', L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat('à 50 %', L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + '</div>' +
+      '<div class="grid2">' + stat(rl(1), L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat(rl(2), L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + '</div>' +
       '<div class="hrow"><span>Dont heures sup ' + esc(L.fmtH(rec.hHS)) + ' · astreinte ' + esc(L.fmtH(rec.hAst)) + '</span></div>' +
-      (bul ? '<div class="hrow muted">Bulletin : ' + esc(L.fmtH(bul.hs25 || 0)) + ' à 25 % · ' + esc(L.fmtH(bul.hs50 || 0)) + ' à 50 %</div>' : '') + '</section>' +
+      (bul ? '<div class="hrow muted">Bulletin : ' + esc(L.fmtH(bul.hs25 || 0)) + ' ' + rl(1) + ' · ' + esc(L.fmtH(bul.hs50 || 0)) + ' ' + rl(2) + '</div>' : '') + '</section>' +
       '<div class="grid2">' +
       stat('Prime d\'astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j de téléphone' + (bul ? ' · payé ' + L.fmtEur(bul.prime || 0) : ' · estimée')) +
       (() => { const n = L.netMonth(c, m, rec.montantHS, pr, autresFor(m)); const reel = bul && bul.netPaye !== undefined && bul.netPaye !== '' ? +bul.netPaye : null; return reel != null ? stat('Net payé', L.fmtEur(reel), 'bulletin · estimé ' + L.fmtEur(n.netPaye), 'acc') : stat('Net estimé', L.fmtEur(n.netPaye), 'brut ' + L.fmtEur(n.brut) + ' · après impôt', 'acc'); })() +
@@ -116,7 +170,7 @@
     }
     const pl = (e.plages || []).filter(p => p[0]).map(L.fmtPlage).join(' / ');
     const desc = e.type === 'astreinte' ? [e.client, e.desc].filter(Boolean).join(' · ') : e.desc;
-    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + e.type + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + '</span></button>';
+    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + esc(e.type) + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + '</span></button>';
   }
 
   function vList() {
@@ -128,9 +182,9 @@
     if (ui.listMonth) items = items.filter(e => (e.type === 'conge' ? L.monthOf(e.date) : (e.paie || L.monthOf(e.date))) === ui.listMonth);
     items.sort((a, b) => (b.date + ((b.plages || [])[0] || [''])[0]) < (a.date + ((a.plages || [])[0] || [''])[0]) ? -1 : 1);
     const months = [...new Set(d.entries.map(e => e.paie).concat(d.conges.map(c => L.monthOf(c.from))).concat(d.primes.map(p => p.paie)))].filter(Boolean).sort().reverse();
-    const chip = (k, l) => '<button class="chip ' + (ui.filter === k ? 'on' : '') + '" data-act="filter" data-k="' + k + '">' + l + '</button>';
+    const chip = (k, l) => '<button class="chip ' + (ui.filter === k ? 'on' : '') + '" data-act="filter" data-k="' + esc(k) + '">' + l + '</button>';
     let html = '<div class="chips">' + chip('all', 'Tout') + chip('hs', 'Heures sup') + chip('astreinte', 'Astreintes') + chip('conge', 'Congés') + chip('prime', 'Primes') + '</div>' +
-      '<label class="sel">Mois de paie <select data-act="listMonth"><option value="">Tous</option>' + months.map(m => '<option value="' + m + '"' + (m === ui.listMonth ? ' selected' : '') + '>' + esc(L.monthLabel(m)) + '</option>').join('') + '</select></label>';
+      '<label class="sel">Mois de paie <select data-act="listMonth"><option value="">Tous</option>' + months.map(m => '<option value="' + esc(m) + '"' + (m === ui.listMonth ? ' selected' : '') + '>' + esc(L.monthLabel(m)) + '</option>').join('') + '</select></label>';
     if (ui.filter === 'astreinte') html += '<button class="btn sm" data-act="paste" style="margin:4px 0">Coller des interventions depuis un tableur</button>';
     html += '<div class="muted small">' + items.length + ' ligne' + (items.length > 1 ? 's' : '') + '</div>';
     let cur = '';
@@ -150,8 +204,8 @@
     let html = monthNav('month', m);
     { const hs = arr(S.entries).filter(e => e.type === 'hs' && (e.paie || L.monthOf(e.date)) === m), no = hs.filter(e => e.autorise === 'non').reduce((s2, e) => s2 + (+e.duree || 0), 0), tbc = hs.filter(e => e.autorise === '').reduce((s2, e) => s2 + (+e.duree || 0), 0);
       if (no || tbc) html += '<section class="card rmd"><div>' + (no ? '⚠ ' + esc(L.fmtMin(no)) + ' d\'heures sup non autorisées par ton employeur : elles risquent de ne pas être payées. ' : '') + (tbc ? esc(L.fmtMin(tbc)) + ' d\'heures sup encore à faire valider.' : '') + '</div></section>'; }
-    html += '<section class="card"><div class="grid3">' + stat('à 25 %', L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat('à 50 %', L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + stat('Prime astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j') + '</div>' +
-      '<div class="hrow muted">Taux horaire ' + esc(rec.taux.toLocaleString(L.LOC)) + ' € · HS 25 % ' + esc(rec.eur25.toLocaleString(L.LOC)) + ' € · HS 50 % ' + esc(rec.eur50.toLocaleString(L.LOC)) + ' €</div>' +
+    html += '<section class="card"><div class="grid3">' + stat(rl(1), L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat(rl(2), L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + stat('Prime astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j') + '</div>' +
+      '<div class="hrow muted">Taux horaire ' + esc(rec.taux.toLocaleString(L.LOC)) + ' € · HS ' + rate1() + ' % ' + esc(rec.eur25.toLocaleString(L.LOC)) + ' € · HS ' + rate2() + ' % ' + esc(rec.eur50.toLocaleString(L.LOC)) + ' €</div>' +
       '<div class="hrow"><b>Total variable estimé : ' + esc(L.fmtEur(rec.montantHS + pr)) + '</b></div></section>';
     // salaire du mois
     {
@@ -169,15 +223,15 @@
     // bulletin
     const cmp = (lab, a, b, f) => { const diff = b == null ? null : a - b; return '<tr><td>' + lab + '</td><td>' + esc(f(a)) + '</td><td>' + (b == null ? '—' : esc(f(b))) + '</td><td class="' + (diff ? (Math.abs(diff) > 1e-6 ? 'ko' : '') : 'okc') + '">' + (diff == null ? '' : Math.abs(diff) < 1e-6 ? '✓' : esc((diff > 0 ? '+' : '') + f(diff))) + '</td></tr>'; };
     const cpNow = cpM.total;
-    html += '<section class="card"><div class="ct">Calculé vs bulletin <button class="link" data-act="editBul" data-k="' + m + '">' + (bul ? 'Modifier' : 'Saisir le bulletin') + '</button></div>' +
+    html += '<section class="card"><div class="ct">Calculé vs bulletin <button class="link" data-act="editBul" data-k="' + esc(m) + '">' + (bul ? 'Modifier' : 'Saisir le bulletin') + '</button></div>' +
       '<table class="cmp"><thead><tr><th></th><th>Calculé</th><th>Bulletin</th><th>Écart</th></tr></thead><tbody>' +
-      cmp('HS 25 %', rec.h25, bul ? +bul.hs25 || 0 : null, L.fmtH) + cmp('HS 50 %', rec.h50, bul ? +bul.hs50 || 0 : null, L.fmtH) + cmp('Prime astreinte', pr, bul ? +bul.prime || 0 : null, L.fmtEur) + cmp('Solde congés', cpNow, bul && bul.cpSolde != null && bul.cpSolde !== '' ? +bul.cpSolde : null, L.fmtJ) +
+      cmp('HS ' + rate1() + ' %', rec.h25, bul ? +bul.hs25 || 0 : null, L.fmtH) + cmp('HS ' + rate2() + ' %', rec.h50, bul ? +bul.hs50 || 0 : null, L.fmtH) + cmp('Prime astreinte', pr, bul ? +bul.prime || 0 : null, L.fmtEur) + cmp('Solde congés', cpNow, bul && bul.cpSolde != null && bul.cpSolde !== '' ? +bul.cpSolde : null, L.fmtJ) +
       '</tbody></table>' + (bul ? '<div class="muted small">Brut du bulletin : ' + esc(L.fmtEur(+bul.brut || 0)) + (bul.autres ? ' · ' + esc(bul.autresLabel || 'Autres primes') + ' : ' + esc(L.fmtEur(+bul.autres)) : '') + '</div>' : '<div class="muted small">Le bulletin de ce mois arrive en général au début du mois suivant.</div>') + '</section>';
     // semaines
     html += '<section class="card"><div class="ct">Détail par semaine</div>';
     if (!rec.weeks.length) html += '<p class="muted">Aucune heure sur ce mois de paie.</p>';
     for (const w of rec.weeks) {
-      html += '<div class="wk"><div class="wh"><span>Semaine du ' + esc(L.dayMonth(w.week)) + '</span><span>' + esc(L.fmtH(w.h25 + w.h50)) + ' · <i>' + esc(L.fmtH(w.h25)) + ' à 25 %' + (w.h50 ? ' + ' + esc(L.fmtH(w.h50)) + ' à 50 %' : '') + '</i></span></div>' + w.items.map(rowHTML).join('') + '</div>';
+      html += '<div class="wk"><div class="wh"><span>Semaine du ' + esc(L.dayMonth(w.week)) + '</span><span>' + esc(L.fmtH(w.h25 + w.h50)) + ' · <i>' + esc(L.fmtH(w.h25)) + ' ' + rl(1) + (w.h50 ? ' + ' + esc(L.fmtH(w.h50)) + ' ' + rl(2) : '') + '</i></span></div>' + w.items.map(rowHTML).join('') + '</div>';
     }
     html += '</section>';
     const cpm = cpM.byMonth[m] || 0, spm = cpM.specialByMonth[m] || 0;
@@ -189,8 +243,7 @@
   }
   function vGlobal() {
     const { d, prime } = derived(); const c = d.cfg;
-    const start = L.monthOf(c.entree), end = L.monthOf(L.todayISO());
-    const months = []; for (let m = start; m <= end; m = L.addMonths(m, 1)) months.push(m);
+    const months = periodMonths(d);
     const extra = Object.keys(S.bulletins).concat(d.entries.map(e => e.paie)).filter(m => m && !months.includes(m)); months.push(...new Set(extra)); months.sort();
     const pers = [...new Set(months.map(L.periodOf))];
     const sel = ui.globalPer;
@@ -203,14 +256,15 @@
       const nn = L.netMonth(c, m, r.montantHS, pc, autresFor(m)), nreel = b && b.netPaye !== undefined && b.netPaye !== '' ? +b.netPaye : null;
       T.ne += nn.netPaye; T.nr += nreel != null ? nreel : 0;
       T.h25 += r.h25; T.h50 += r.h50; T.eur += r.montantHS; T.pc += pc; T.pp += b ? +b.prime || 0 : 0; T.b25 += b ? +b.hs25 || 0 : 0; T.b50 += b ? +b.hs50 || 0 : 0; T.cp += cpAll.byMonth[m] || 0;
-      rows += '<tr data-act="gomonth" data-k="' + m + '"><td>' + esc(L.MOIS_C[+m.slice(5) - 1] + ' ' + m.slice(2, 4)) + '</td><td>' + esc(L.fmtH(r.h25)) + (b ? '<small>' + esc(L.fmtH(+b.hs25 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtH(r.h50)) + (b ? '<small>' + esc(L.fmtH(+b.hs50 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(r.montantHS)) + '</td><td>' + esc(L.fmtEur(pc)) + (b ? '<small>' + esc(L.fmtEur(+b.prime || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(nn.netPaye)) + (nreel != null ? '<small>' + esc(L.fmtEur(nreel)) + '</small>' : '') + '</td><td>' + esc(L.fmtJ(cpAll.byMonth[m] || 0)) + '</td></tr>';
+      rows += '<tr data-act="gomonth" data-k="' + esc(m) + '"><td>' + esc(L.MOIS_C[+m.slice(5) - 1] + ' ' + m.slice(2, 4)) + '</td><td>' + esc(L.fmtH(r.h25)) + (b ? '<small>' + esc(L.fmtH(+b.hs25 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtH(r.h50)) + (b ? '<small>' + esc(L.fmtH(+b.hs50 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(r.montantHS)) + '</td><td>' + esc(L.fmtEur(pc)) + (b ? '<small>' + esc(L.fmtEur(+b.prime || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(nn.netPaye)) + (nreel != null ? '<small>' + esc(L.fmtEur(nreel)) + '</small>' : '') + '</td><td>' + esc(L.fmtJ(cpAll.byMonth[m] || 0)) + '</td></tr>';
     }
-    const opts = '<option value="all">Depuis l\'embauche</option>' + pers.map(p => '<option value="' + p + '"' + (String(p) === String(sel) ? ' selected' : '') + '>' + esc(L.periodLabel(p)) + '</option>').join('');
+    const opts = '<option value="all">Depuis l\'embauche</option>' + pers.map(p => '<option value="' + esc(p) + '"' + (String(p) === String(sel) ? ' selected' : '') + '>' + esc(L.periodLabel(p)) + '</option>').join('');
     let html = '<label class="sel">Période <select data-act="globalPer">' + opts + '</select></label>';
-    html += '<div class="grid2">' + stat('Heures majorées (saisies)', L.fmtH(T.h25 + T.h50), L.fmtH(T.h25) + ' à 25 % · ' + L.fmtH(T.h50) + ' à 50 %') + stat('Heures payées (bulletins)', L.fmtH(T.b25 + T.b50), L.fmtH(T.b25) + ' à 25 % · ' + L.fmtH(T.b50) + ' à 50 %') +
+    { const Rc = L.rules(cfg()), yy = L.todayISO().slice(0, 4), uu = L.hsYear(arr(S.entries), yy); if (uu > Rc.contingent * 0.8) html += '<section class="card rmd"><div>' + esc((uu > Rc.contingent ? '⚠ Contingent annuel dépassé : ' : 'Contingent annuel bientôt atteint : ') + L.fmtH(uu) + ' / ' + Rc.contingent + ' h en ' + yy + '.') + (uu > Rc.contingent ? ' ' + esc('Au-delà, chaque heure sup ouvre droit à une contrepartie obligatoire en repos.') : '') + '</div></section>'; }
+    html += '<div class="grid2">' + stat('Heures majorées (saisies)', L.fmtH(T.h25 + T.h50), L.fmtH(T.h25) + ' ' + rl(1) + ' · ' + L.fmtH(T.h50) + ' ' + rl(2)) + stat('Heures payées (bulletins)', L.fmtH(T.b25 + T.b50), L.fmtH(T.b25) + ' ' + rl(1) + ' · ' + L.fmtH(T.b50) + ' ' + rl(2)) +
       stat('Prime astreinte payée', L.fmtEur(T.pp), 'calculée ' + L.fmtEur(T.pc)) + stat('Net payé (bulletins)', L.fmtEur(T.nr), 'estimé ' + L.fmtEur(T.ne)) + stat('Congés payés pris', L.fmtJ(T.cp), 'solde actuel ' + L.fmtJ(cpAll.total)) + '</div>';
     html += '<div class="muted small">Chaque ligne : chiffre calculé depuis tes saisies, avec en petit le chiffre du bulletin. Les mois sans détail saisi n\'ont que le bulletin. Touche un mois pour le détail.</div>';
-    html += '<div class="tw"><table class="gt"><thead><tr><th>Mois</th><th>25 %</th><th>50 %</th><th>€ HS</th><th>Prime</th><th>Net</th><th>CP</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>Total</td><td>' + esc(L.fmtH(T.h25)) + '<small>' + esc(L.fmtH(T.b25)) + '</small></td><td>' + esc(L.fmtH(T.h50)) + '<small>' + esc(L.fmtH(T.b50)) + '</small></td><td>' + esc(L.fmtEur(T.eur)) + '</td><td>' + esc(L.fmtEur(T.pc)) + '<small>' + esc(L.fmtEur(T.pp)) + '</small></td><td>' + esc(L.fmtEur(T.ne)) + '<small>' + esc(L.fmtEur(T.nr)) + '</small></td><td>' + esc(L.fmtJ(T.cp)) + '</td></tr></tfoot></table></div>';
+    html += '<div class="tw"><table class="gt"><thead><tr><th>Mois</th><th>' + rate1() + ' %</th><th>' + rate2() + ' %</th><th>€ HS</th><th>Prime</th><th>Net</th><th>CP</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>Total</td><td>' + esc(L.fmtH(T.h25)) + '<small>' + esc(L.fmtH(T.b25)) + '</small></td><td>' + esc(L.fmtH(T.h50)) + '<small>' + esc(L.fmtH(T.b50)) + '</small></td><td>' + esc(L.fmtEur(T.eur)) + '</td><td>' + esc(L.fmtEur(T.pc)) + '<small>' + esc(L.fmtEur(T.pp)) + '</small></td><td>' + esc(L.fmtEur(T.ne)) + '<small>' + esc(L.fmtEur(T.nr)) + '</small></td><td>' + esc(L.fmtJ(T.cp)) + '</td></tr></tfoot></table></div>';
     // congés par période
     html += '<section class="card"><div class="ct">Congés par période (juin → mai)</div><table class="cmp"><thead><tr><th>Période</th><th>Acquis</th><th>Pris / posés</th><th>Solde</th></tr></thead><tbody>' +
       Object.keys(cpAll.per).sort().reverse().map(k => { const p = cpAll.per[k]; return '<tr><td>' + esc(+k < 2025 ? 'avant juin 2025' : L.periodLabel(+k)) + '</td><td>' + esc(L.fmtJ(p.acq)) + '</td><td>' + esc(L.fmtJ(p.pris)) + '</td><td><b>' + esc(L.fmtJ(p.solde)) + '</b></td></tr>'; }).join('') + '</tbody></table></section>';
@@ -228,7 +282,7 @@
       const day = L.addDays(startGrid, i); if (i >= 35 && L.monthOf(day) !== m) break;
       const h = dayMap[day], fer = L.ferie(day), cg = cgDays[day];
       const cls = ['cd', L.monthOf(day) !== m ? 'out' : '', h === c.moi ? 'me' : h ? 'oth' : '', day === today ? 'today' : '', fer ? 'fer' : ''].join(' ');
-      html += '<div class="' + cls + '" title="' + esc((fer || '') + (h ? ' · ' + h : '')) + '"><span class="dn">' + (+day.slice(8)) + '</span>' + (h && h !== c.moi ? '<span class="who">' + esc(h.slice(0, 3)) + '</span>' : '') + (cg ? '<span class="cgm ' + cg + '">' + (cg === 'cp' ? 'CP' : 'CS') + '</span>' : '') + (work[day] ? '<span class="wd">' + esc(L.fmtMin(work[day])) + '</span>' : '') + (fer ? '<span class="fl">férié</span>' : '') + '</div>';
+      html += '<div class="' + esc(cls) + '" title="' + esc((fer || '') + (h ? ' · ' + h : '')) + '"><span class="dn">' + (+day.slice(8)) + '</span>' + (h && h !== c.moi ? '<span class="who">' + esc(h.slice(0, 3)) + '</span>' : '') + (cg ? '<span class="cgm ' + cg + '">' + (cg === 'cp' ? 'CP' : 'CS') + '</span>' : '') + (work[day] ? '<span class="wd">' + esc(L.fmtMin(work[day])) + '</span>' : '') + (fer ? '<span class="fl">férié</span>' : '') + '</div>';
     }
     html += '</div><div class="legend"><span class="lg me"></span>Toi d\'astreinte <span class="lg oth"></span>Collègue <span class="cgm cp">CP</span> Congé <span class="wd">1 h</span> Heures saisies</div>';
     const rows = d.planning.filter(r => r.to >= first && r.from <= L.addDays(L.addMonths(m, 1) + '-01', -1)).sort((a, b) => a.from < b.from ? -1 : 1);
@@ -240,20 +294,20 @@
   function vSettings() {
     const c = cfg();
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
-    const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + k + '" type="' + type + '"' + (step ? ' step="' + step + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
+    const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + esc(k) + '" type="' + esc(type) + '"' + (step ? ' step="' + esc(step) + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
     return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' +
       helpCard() + syncCard() + notifCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
-      sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + i + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + i + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + i + '" aria-label="Supprimer">×</button></div>').join('') +
+      sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + esc(i) + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + esc(i) + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + esc(i) + '" aria-label="Supprimer">×</button></div>').join('') +
       '<small class="muted">Chaque salaire s\'applique à partir de sa date. Taux horaire = brut ÷ 12 ÷ ' + esc(c.heuresMois) + ' h.</small></section>' +
       (c.demo ? '<section class="card sug"><div class="ct">Données de démonstration</div><p class="small">Ces données sont fictives et servent à découvrir l\'appli. Quand tu es prêt, efface-les et saisis les tiennes.</p><div class="btns"><button class="btn pri" data-act="resetAll">Effacer et commencer</button></div></section>' : '') +
       '<section class="card"><div class="ct">Identité et notes de frais</div><div class="g2">' + f('nom', 'Nom', 'text') + f('prenom', 'Prénom', 'text') + '</div>' + f('entreprise', 'Entreprise', 'text') + f('remiseA', 'Notes de frais remises à', 'text') +
       ((c.abos || [])[0] ? '<div class="g2">' + '<label class="fld"><span>Abonnement</span><input data-abo="label" value="' + esc(c.abos[0].label) + '"></label><label class="fld"><span>Montant (€)</span><input type="number" step="0.01" data-abo="montant" value="' + esc(c.abos[0].montant) + '"></label></div><div class="g2"><label class="fld"><span>Jour du mois</span><input type="number" min="1" max="28" data-abo="jour" value="' + esc(c.abos[0].jour) + '"></label><label class="chk" style="align-self:center"><input type="checkbox" data-abo="actif"' + (c.abos[0].actif ? ' checked' : '') + '> Me le rappeler chaque mois</label></div>' : '') + '</section>' +
       '<section class="card"><div class="ct">Astreinte</div>' + f('primeJour', 'Prime par jour (€ brut)', 'number', '0.5') + f('primeMult', 'Coefficient week-end et férié', 'number', '0.5') + f('moi', 'Ton nom dans le planning', 'text') + '</section>' +
-      '<section class="card"><div class="ct">Heures sup</div>' + f('seuil25', 'Heures à 25 % par semaine avant 50 %', 'number', '0.5', 'De la 36e à la 43e heure : 8 h') + f('heuresMois', 'Heures mensuelles', 'number', '0.01') + f('signature', 'Signature du mail', 'text') + '</section>' +
+      convCard() + '<section class="card"><div class="ct">Récap et mail</div>' + f('heuresMois', 'Heures mensuelles', 'number', '0.01') + f('signature', 'Signature du mail', 'text') + '</section>' +
       '<section class="card"><div class="ct">Congés</div>' + f('entree', 'Date d\'entrée', 'date') + f('cpMois', 'Jours acquis par mois', 'number', '0.01') + f('vendredi', 'Vendredi entier compte', 'number', '0.5') + f('demiVendredi', 'Demi-vendredi compte', 'number', '0.5') + f('cpDepart', 'Ajustement de solde (j)', 'number', '0.5', 'À utiliser seulement si ton solde diffère du bulletin') + '</section>' +
       '<section class="card"><div class="ct">Estimation du net</div>' + f('tauxCotis', 'Cotisations salariales (% du brut)', 'number', '0.05', 'Environ 22 % : ajuste avec tes bulletins') + f('exoHS', 'Réduction de cotisations sur les HS (%)', 'number', '0.01') + f('transport', 'Remboursement transport (€ / mois)', 'number', '0.01')  + f('mutuelle', 'Mutuelle, part salariale (€ / mois)', 'number', '0.01')+ f('pasTaux', 'Taux de prélèvement à la source (%)', 'number', '0.1', 'Ton taux personnalisé, visible sur le bulletin') + '</section>' +
-      '<section class="card"><div class="ct">Bulletins de paie</div><button class="btn sm" data-act="bulAll" style="margin:0 0 8px">Voir tous les bulletins PDF</button>' + Object.keys(S.bulletins).sort().reverse().map(m => '<button class="row" data-act="editBul" data-k="' + m + '"><span class="rm"><b>' + esc(L.monthLabel(m)) + (bulDoc(m) ? ' <span class="ok">· PDF</span>' : '') + '</b><small>' + esc(L.fmtH(+S.bulletins[m].hs25 || 0)) + ' à 25 % · ' + esc(L.fmtH(+S.bulletins[m].hs50 || 0)) + ' à 50 % · prime ' + esc(L.fmtEur(+S.bulletins[m].prime || 0)) + '</small></span><span class="rv">' + (S.bulletins[m].netPaye !== undefined && S.bulletins[m].netPaye !== '' ? esc(L.fmtEur(+S.bulletins[m].netPaye)) : '—') + '<small>brut ' + esc(L.fmtEur(+S.bulletins[m].brut || 0)) + '</small></span></button>').join('') + '<button class="btn" data-act="editBul" data-k="">+ Ajouter un bulletin</button></section>' +
+      '<section class="card"><div class="ct">Bulletins de paie</div><button class="btn sm" data-act="bulAll" style="margin:0 0 8px">Voir tous les bulletins PDF</button>' + Object.keys(S.bulletins).sort().reverse().map(m => '<button class="row" data-act="editBul" data-k="' + esc(m) + '"><span class="rm"><b>' + esc(L.monthLabel(m)) + (bulDoc(m) ? ' <span class="ok">· PDF</span>' : '') + '</b><small>' + esc(L.fmtH(+S.bulletins[m].hs25 || 0)) + ' ' + rl(1) + ' · ' + esc(L.fmtH(+S.bulletins[m].hs50 || 0)) + ' ' + rl(2) + ' · prime ' + esc(L.fmtEur(+S.bulletins[m].prime || 0)) + '</small></span><span class="rv">' + (S.bulletins[m].netPaye !== undefined && S.bulletins[m].netPaye !== '' ? esc(L.fmtEur(+S.bulletins[m].netPaye)) : '—') + '<small>brut ' + esc(L.fmtEur(+S.bulletins[m].brut || 0)) + '</small></span></button>').join('') + '<button class="btn" data-act="editBul" data-k="">+ Ajouter un bulletin</button></section>' +
       '<section class="card"><div class="ct">Données</div><p class="small muted">Tout est stocké uniquement dans ce navigateur, sur cet appareil. Exporte régulièrement pour garder une sauvegarde.</p><div class="btns"><button class="btn" data-act="loadDemo">Charger les données de démo</button><button class="btn danger" style="width:auto" data-act="resetAll">Tout effacer</button></div></section>' +
       '<section class="card"><div class="ct">Sauvegarde</div><div class="btns"><button class="btn" data-act="paste">Coller des interventions</button><button class="btn" data-act="exportJSON">Exporter (JSON)</button><button class="btn" data-act="exportCSV">Exporter (CSV)</button><label class="btn">Importer (JSON)<input type="file" accept=".json,application/json" data-act="import" hidden></label></div><small class="muted">L\'import remplace les lignes ayant le même identifiant et ajoute les autres.</small><textarea id="exportBox" hidden readonly></textarea></section>';
   }
@@ -269,7 +323,8 @@
     return { m, h25, h50, hsEur, prime: pr, net, netEst: !(b && b.netPaye !== undefined && b.netPaye !== ''), fromBul: !!b, rec: r };
   }
   function periodMonths(d) {
-    const c = d.cfg, start = L.monthOf(c.entree), end = L.monthOf(L.todayISO());
+    const c = d.cfg, end = L.monthOf(L.todayISO()); let start = /^\d{4}-\d{2}-\d{2}$/.test(c.entree || '') ? L.monthOf(c.entree) : end;
+    if (start < L.addMonths(end, -600)) start = L.addMonths(end, -600);
     const months = []; for (let m = start; m <= end; m = L.addMonths(m, 1)) months.push(m);
     return months;
   }
@@ -291,17 +346,17 @@
     const cpPris = months.reduce((s, m) => s + (cpAll.byMonth[m] || 0), 0);
     const netRows = rows.filter(r => !r.netEst);
     const netMoy = netRows.length ? netRows.reduce((s, r) => s + r.net, 0) / netRows.length : 0;
-    const opts = '<option value="all">Depuis l\'embauche</option>' + pers.map(p => '<option value="' + p + '"' + (String(p) === String(sel) ? ' selected' : '') + '>' + esc(L.periodLabel(p)) + '</option>').join('');
+    const opts = '<option value="all">Depuis l\'embauche</option>' + pers.map(p => '<option value="' + esc(p) + '"' + (String(p) === String(sel) ? ' selected' : '') + '>' + esc(L.periodLabel(p)) + '</option>').join('');
     let html = '<label class="sel">Période <select data-act="globalPer">' + opts + '</select></label>';
     html += '<div class="grid2 kpis">' +
-      stat('Heures majorées', L.fmtH(sum('h25') + sum('h50')), L.fmtH(sum('h25')) + ' à 25 % · ' + L.fmtH(sum('h50')) + ' à 50 %') +
+      stat('Heures majorées', L.fmtH(sum('h25') + sum('h50')), L.fmtH(sum('h25')) + ' ' + rl(1) + ' · ' + L.fmtH(sum('h50')) + ' ' + rl(2)) +
       stat('Gain heures sup', L.fmtEur(sum('hsEur')), 'brut, ' + (months.length ? L.fmtEur(sum('hsEur') / months.length) : '0 €') + ' / mois') +
       stat('Prime d\'astreinte', L.fmtEur(sum('prime')), astDays.length + ' j de téléphone, dont ' + astWe + ' week-end ou férié') +
       stat('Net moyen', L.fmtEur(netMoy), 'sur ' + netRows.length + ' bulletin' + (netRows.length > 1 ? 's' : ''), 'acc') +
       stat('Interventions', String(inter.length), 'temps médian ' + L.fmtMin(med) + ' · ' + L.fmtMin(effs.reduce((s, x) => s + x, 0)) + ' au total') +
       stat('Congés pris', L.fmtJ(cpPris), 'solde actuel ' + L.fmtJ(cpAll.total)) + '</div>';
     html += '<div class="muted small">Chaque mois utilise les chiffres du bulletin quand il est saisi, sinon le calcul de l\'appli.</div>';
-    html += chartCard('chHeures', 'Heures majorées par mois', [['var(--c1)', 'à 25 %'], ['var(--c2)', 'à 50 %']]);
+    html += chartCard('chHeures', 'Heures majorées par mois', [['var(--c1)', rl(1)], ['var(--c2)', rl(2)]]);
     html += chartCard('chNet', 'Net payé par mois', null, 'Barres claires : mois estimés, pas encore de bulletin.');
     html += chartCard('chPrime', 'Prime d\'astreinte par mois');
     // clients
@@ -316,7 +371,7 @@
     const full = rows.map(r => L.monthLabel(r.m));
     const hours = new Array(24).fill(0); for (const e of inter) { const p = (e.plages || [])[0]; if (p && p[0]) hours[+p[0].slice(0, 2)]++; }
     pendingCharts = [
-      { id: 'chHeures', labels: lab, full, stacked: true, fmt: L.fmtH, series: [{ name: 'à 25 %', color: '--c1', values: rows.map(r => r.h25) }, { name: 'à 50 %', color: '--c2', values: rows.map(r => r.h50) }] },
+      { id: 'chHeures', labels: lab, full, stacked: true, fmt: L.fmtH, series: [{ name: rl(1), color: '--c1', values: rows.map(r => r.h25) }, { name: rl(2), color: '--c2', values: rows.map(r => r.h50) }] },
       { id: 'chNet', labels: lab, full, fmt: L.fmtEur, est: rows.map(r => r.netEst), series: [{ name: 'Net payé', color: '--c1', values: rows.map(r => r.net) }] },
       { id: 'chPrime', labels: lab, full, fmt: L.fmtEur, series: [{ name: 'Prime', color: '--c1', values: rows.map(r => r.prime) }] },
       { id: 'chHeure', labels: hours.map((_, i) => i + ' h'), full: hours.map((_, i) => i + ' h – ' + (i + 1) + ' h'), fmt: v => String(v), every: 3, series: [{ name: 'Interventions', color: '--c1', values: hours }] }
@@ -325,7 +380,7 @@
   }
   let pendingCharts = [];
   function chartCard(id, title, legend, note) {
-    return '<section class="card"><div class="ct">' + esc(title) + '</div>' + (legend ? '<div class="lgd">' + legend.map(([c, l]) => '<span><i style="background:' + c + '"></i>' + esc(l) + '</span>').join('') + '</div>' : '') + '<div class="chart" id="' + id + '"></div>' + (note ? '<div class="muted small">' + esc(note) + '</div>' : '') + '</section>';
+    return '<section class="card"><div class="ct">' + esc(title) + '</div>' + (legend ? '<div class="lgd">' + legend.map(([c, l]) => '<span><i style="background:' + c + '"></i>' + esc(l) + '</span>').join('') + '</div>' : '') + '<div class="chart" id="' + esc(id) + '"></div>' + (note ? '<div class="muted small">' + esc(note) + '</div>' : '') + '</section>';
   }
   const niceMax = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
   function drawChart(spec) {
@@ -337,7 +392,7 @@
     const band = iw / n, bw = Math.max(3, Math.min(28, band * 0.62));
     const css = getComputedStyle(document.documentElement);
     let g = '';
-    for (let k = 0; k <= nt; k++) { const v = step * k, yy = y(v); g += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + yy + '" y2="' + yy + '" class="gl"/>' + '<text x="' + (ml - 6) + '" y="' + (yy + 4) + '" class="yl">' + esc(spec.fmt === L.fmtEur ? (v >= 1000 ? (v / 1000).toLocaleString(L.LOC) + ' k' : Math.round(v)) : spec.fmt(v).replace(' h', ' h')) + '</text>'; }
+    for (let k = 0; k <= nt; k++) { const v = step * k, yy = y(v); g += '<line x1="' + esc(ml) + '" x2="' + (W - mr) + '" y1="' + esc(yy) + '" y2="' + esc(yy) + '" class="gl"/>' + '<text x="' + (ml - 6) + '" y="' + (yy + 4) + '" class="yl">' + esc(spec.fmt === L.fmtEur ? (v >= 1000 ? (v / 1000).toLocaleString(L.LOC) + ' k' : Math.round(v)) : spec.fmt(v).replace(' h', ' h')) + '</text>'; }
     const every = spec.every || Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / 36))));
     let bars = '', labs = '';
     for (let i = 0; i < n; i++) {
@@ -352,9 +407,9 @@
         bars += '<path d="M' + x + ',' + (yt + h) + 'V' + (yt + r) + (r ? 'Q' + x + ',' + yt + ' ' + (x + r) + ',' + yt : '') + 'H' + (x + bw - r) + (r ? 'Q' + (x + bw) + ',' + yt + ' ' + (x + bw) + ',' + (yt + r) : '') + 'V' + (yt + h) + 'Z" style="fill:var(' + se.color + ')' + (est ? ';fill-opacity:.35' : '') + '"/>';
       });
       if (i % every === 0) labs += '<text x="' + (ml + band * i + band / 2) + '" y="' + (H - 6) + '" class="xl">' + esc(spec.labels[i]) + '</text>';
-      bars += '<rect x="' + (ml + band * i) + '" y="' + mt + '" width="' + band + '" height="' + ih + '" class="hit" data-i="' + i + '"/>';
+      bars += '<rect x="' + (ml + band * i) + '" y="' + esc(mt) + '" width="' + esc(band) + '" height="' + esc(ih) + '" class="hit" data-i="' + esc(i) + '"/>';
     }
-    el.innerHTML = '<svg width="' + W + '" height="' + H + '" role="img" aria-label="' + esc(spec.id) + '">' + g + '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + y(0) + '" y2="' + y(0) + '" class="bl"/>' + bars + labs + '</svg><div class="tip" hidden></div>';
+    el.innerHTML = '<svg width="' + esc(W) + '" height="' + esc(H) + '" role="img" aria-label="' + esc(spec.id) + '">' + g + '<line x1="' + esc(ml) + '" x2="' + (W - mr) + '" y1="' + y(0) + '" y2="' + y(0) + '" class="bl"/>' + bars + labs + '</svg><div class="tip" hidden></div>';
     const tip = el.querySelector('.tip'), svg = el.querySelector('svg');
     const show = ev => {
       const t = ev.target.closest('.hit'); if (!t) { tip.hidden = true; return; }
@@ -376,7 +431,7 @@
   function loadExcel() {
     if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
     if (excelP) return excelP;
-    excelP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; s.onload = () => res(window.ExcelJS); s.onerror = () => { excelP = null; rej(new Error('load')); }; document.head.appendChild(s); });
+    excelP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'src/vendor/exceljs.min.js'; s.onload = () => res(window.ExcelJS); s.onerror = () => { excelP = null; rej(new Error('load')); }; document.head.appendChild(s); });
     return excelP;
   }
   function monthData(m) {
@@ -394,9 +449,9 @@
     const m = ui.month, md = monthData(m), base = 'overclock-' + m;
     if (fmt === 'json') return offerFile(base + '.json', JSON.stringify(md, null, 2), 'application/json');
     if (fmt === 'csv') {
-      const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', nf = v => L.LANG === 'en' ? String(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100).replace('.', ',');
-      const L2 = ['Récap ' + md.libelle, 'Heures à 25 %;' + nf(md.heures_25), 'Heures à 50 %;' + nf(md.heures_50), 'Montant HS (€);' + nf(md.montant_hs), 'Prime astreinte (€);' + nf(md.prime_astreinte), 'Brut estimé (€);' + nf(md.estimation.brut), 'Net estimé (€);' + nf(md.estimation.netPaye), ''];
-      L2.push(['Date', 'Type', 'Plages', 'Durée (h)', 'dont 25 %', 'dont 50 %', 'Client', 'Collègue', 'Statut', 'Priorité', 'Description'].join(';'));
+      const q = csvCell, nf = v => L.LANG === 'en' ? String(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100).replace('.', ',');
+      const L2 = ['Récap ' + md.libelle, 'Heures ' + rl(1) + ';' + nf(md.heures_25), 'Heures ' + rl(2) + ';' + nf(md.heures_50), 'Montant HS (€);' + nf(md.montant_hs), 'Prime astreinte (€);' + nf(md.prime_astreinte), 'Brut estimé (€);' + nf(md.estimation.brut), 'Net estimé (€);' + nf(md.estimation.netPaye), ''];
+      L2.push(['Date', 'Type', 'Plages', 'Durée (h)', 'dont ' + rate1() + ' %', 'dont ' + rate2() + ' %', 'Client', 'Collègue', 'Statut', 'Priorité', 'Description'].join(';'));
       for (const r of md.lignes) L2.push([r.date, r.type, r.plages, nf(r.duree_h), nf(r.h25), nf(r.h50), r.client, r.collegue, r.statut, r.priorite, r.description].map((v, i) => i >= 3 && i <= 5 ? v : q(v)).join(';'));
       L2.push('', ['Date', 'Congé', 'Demi-journée', 'Jours', 'Note'].join(';'));
       for (const r of md.conges) L2.push([q(r.date), q(r.type), q(r.demi), nf(r.jours), q(r.note)].join(';'));
@@ -416,7 +471,7 @@
     title(r1, 'Récap ' + md.libelle, 'Heures sup, astreintes, congés et salaire · généré le ' + new Date().toLocaleDateString(L.LOC));
     const kv = (k, v, f, bv) => { const row = r1.addRow([k, v, bv ?? null]); if (f) { row.getCell(2).numFmt = f; row.getCell(3).numFmt = f; } row.eachCell(cl => cl.border = { bottom: { style: 'hair', color: { argb: LINE } } }); return row; };
     head(r1, r1.addRow(['', 'Calculé', 'Bulletin']));
-    kv('Heures à 25 %', md.heures_25, HRS, b0(md.bulletin, 'hs25')); kv('Heures à 50 %', md.heures_50, HRS, b0(md.bulletin, 'hs50'));
+    kv('Heures ' + rl(1), md.heures_25, HRS, b0(md.bulletin, 'hs25')); kv('Heures ' + rl(2), md.heures_50, HRS, b0(md.bulletin, 'hs50'));
     kv('Taux horaire', md.taux_horaire, '#,##0.0000 "€"'); kv('Montant heures sup', md.montant_hs, EUR);
     kv('Prime d\'astreinte', md.prime_astreinte, EUR, b0(md.bulletin, 'prime'));
     for (const p of md.primes_exceptionnelles) kv(p.libelle, p.montant, EUR);
@@ -430,7 +485,7 @@
     r1.mergeCells('A' + (mh.number + 1) + ':F' + (mh.number + 1)); const mc = r1.getCell('A' + (mh.number + 1)); mc.value = md.mail; mc.alignment = { wrapText: true, vertical: 'top' }; r1.getRow(mh.number + 1).height = Math.min(409, 15 * md.mail.split('\n').length);
     // Lignes
     const r2 = wb.addWorksheet('Heures', { views: [{ state: 'frozen', ySplit: 1 }] });
-    r2.columns = [{ header: 'Date', key: 'date', width: 12 }, { header: 'Type', key: 'type', width: 12 }, { header: 'Plages', key: 'plages', width: 20 }, { header: 'Durée retenue', key: 'duree_h', width: 13 }, { header: 'dont 25 %', key: 'h25', width: 11 }, { header: 'dont 50 %', key: 'h50', width: 11 }, { header: 'Client / site', key: 'client', width: 20 }, { header: 'Collègue', key: 'collegue', width: 14 }, { header: 'Statut', key: 'statut', width: 11 }, { header: 'Description', key: 'description', width: 60 }];
+    r2.columns = [{ header: 'Date', key: 'date', width: 12 }, { header: 'Type', key: 'type', width: 12 }, { header: 'Plages', key: 'plages', width: 20 }, { header: 'Durée retenue', key: 'duree_h', width: 13 }, { header: 'dont ' + rate1() + ' %', key: 'h25', width: 11 }, { header: 'dont ' + rate2() + ' %', key: 'h50', width: 11 }, { header: 'Client / site', key: 'client', width: 20 }, { header: 'Collègue', key: 'collegue', width: 14 }, { header: 'Statut', key: 'statut', width: 11 }, { header: 'Description', key: 'description', width: 60 }];
     head(r2, r2.getRow(1));
     md.lignes.forEach((r, i) => { const row = r2.addRow(Object.assign({}, r, { date: new Date(r.date + 'T12:00:00Z') })); row.getCell('date').numFmt = 'dd/mm/yyyy'; ['duree_h', 'h25', 'h50'].forEach(k => row.getCell(k).numFmt = HRS); row.getCell('description').alignment = { wrapText: true, vertical: 'top' }; if (i % 2) row.eachCell(cl => cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF7F8FA' } }); });
     if (md.lignes.length) { const n = md.lignes.length + 1, t = r2.addRow({ date: 'Total', duree_h: { formula: 'SUM(D2:D' + n + ')' }, h25: { formula: 'SUM(E2:E' + n + ')' }, h50: { formula: 'SUM(F2:F' + n + ')' } }); t.font = { bold: true }; ['duree_h', 'h25', 'h50'].forEach(k => t.getCell(k).numFmt = HRS); t.eachCell(cl => cl.border = { top: { style: 'thin' } }); r2.autoFilter = { from: 'A1', to: 'J' + n }; }
@@ -452,6 +507,8 @@
     wb.eachSheet(ws => { ws.name = t(ws.name).slice(0, 31); ws.eachRow(r => r.eachCell(cl => { if (typeof cl.value === 'string' && cl.value !== keep) cl.value = t(cl.value); })); });
   }
   // Traduction d'un CSV champ par champ
+  // Cellule CSV sûre : guillemets doublés et neutralisation des formules (=, +, -, @, tabulation) pour Excel/LibreOffice
+  const csvCell = v => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x) && !/^-?\d+([.,]\d+)?$/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
   const trCsv = line => L.LANG === 'fr' ? line : line.split(';').map(c => /^".*"$/.test(c) ? '"' + t(c.slice(1, -1).replace(/""/g, '"')).replace(/"/g, '""') + '"' : t(c)).join(';');
   const b0 = (b, k) => b && b[k] !== undefined && b[k] !== '' ? +b[k] : null;
 
@@ -464,12 +521,12 @@
   const bulDoc = m => m ? arr(S.docs || {}).find(d => d.kind === 'bulletin' && d.mois === m) : null;
   async function dlDoc(d) { try { const b = await fetchAsset(d.asset); await offerFile(d.fileName || (d.title + ((d.contentType || '').includes('pdf') ? '.pdf' : '.jpg')), new Blob([b], { type: d.contentType }), d.contentType); } catch (e) { toast(e.message, true); } }
 
-  const LIB = { pdf: ['https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'PDFLib'], pdfw: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', 'pdfjsWorker'], pdfjs: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib'] };
+  const LIB = { pdf: ['src/vendor/pdf-lib.min.js', 'PDFLib'], pdfw: ['src/vendor/pdf.worker.min.js', 'pdfjsWorker'], pdfjs: ['src/vendor/pdf.min.js', 'pdfjsLib'] };
   const libP = {};
   function lib(k) {
     const [url, g] = LIB[k];
     if (window[g]) return Promise.resolve(window[g]);
-    return libP[k] || (libP[k] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = () => window[g] ? res(window[g]) : rej(new Error('module')); s.onerror = () => { libP[k] = null; rej(new Error('Module introuvable (connexion ?)')); }; document.head.appendChild(s); }));
+    return libP[k] || (libP[k] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = () => window[g] ? res(window[g]) : rej(new Error('module')); s.onerror = () => { libP[k] = null; rej(new Error('Module introuvable')); }; document.head.appendChild(s); }));
   }
   const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko';
   const dFr = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
@@ -739,7 +796,7 @@
         }
       } else {
         const url = URL.createObjectURL(new Blob([bytes], { type: contentType }));
-        body.innerHTML = '<img class="vimg" alt="" src="' + url + '">';
+        body.innerHTML = '<img class="vimg" alt="" src="' + esc(url) + '">';
       }
     } catch (e) { body.innerHTML = '<p class="warn">Impossible d\'afficher le document : ' + esc(e.message || String(e)) + '</p><p class="muted">Utilise « Télécharger ».</p>'; }
   }
@@ -782,8 +839,8 @@
     if (!ls.length) html += '<p class="muted">Aucune dépense.</p>';
     for (const l of ls) {
       const d = l.facture && S.docs[l.facture];
-      html += '<div class="ndl"><button class="row" data-act="lgEdit" data-k="' + l.i + '"><span class="tag t-hs">' + esc(CAT_S[l.cat] || 'Autres') + '</span><span class="rm"><b>' + esc(l.nature || '') + '</b><small>' + esc(dFr(l.date)) + ' · ' + (d ? '<span class="ok">✓ facture : ' + esc(d.title) + '</span>' : l.papier ? '<span class="ok">✓ facture papier</span>' : '<span class="warn">facture manquante</span>') + '</small></span><span class="rv">' + esc(eur(l.montant)) + ' €</span></button>' +
-        (d ? '<button class="link" data-view="' + esc(d.id) + '">Voir la facture</button>' : '<button class="link" data-act="lgFac" data-k="' + l.i + '">Ajouter la facture</button>') + '</div>';
+      html += '<div class="ndl"><button class="row" data-act="lgEdit" data-k="' + esc(l.i) + '"><span class="tag t-hs">' + esc(CAT_S[l.cat] || 'Autres') + '</span><span class="rm"><b>' + esc(l.nature || '') + '</b><small>' + esc(dFr(l.date)) + ' · ' + (d ? '<span class="ok">✓ facture : ' + esc(d.title) + '</span>' : l.papier ? '<span class="ok">✓ facture papier</span>' : '<span class="warn">facture manquante</span>') + '</small></span><span class="rv">' + esc(eur(l.montant)) + ' €</span></button>' +
+        (d ? '<button class="link" data-view="' + esc(d.id) + '">Voir la facture</button>' : '<button class="link" data-act="lgFac" data-k="' + esc(l.i) + '">Ajouter la facture</button>') + '</div>';
     }
     html += '</section>';
     html += '<section class="card"><div class="ct">Imprimer et remettre</div>' +
@@ -807,7 +864,7 @@
     const cur = l.facture && S.docs[l.facture];
     let newFile = null;
     const f = openSheet(idx != null ? 'Modifier la dépense' : 'Nouvelle dépense',
-      fld('Catégorie', '<select name="cat">' + Object.entries(CAT).map(([k, v]) => '<option value="' + k + '"' + (l.cat === k ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>') +
+      fld('Catégorie', '<select name="cat">' + Object.entries(CAT).map(([k, v]) => '<option value="' + esc(k) + '"' + (l.cat === k ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>') +
       '<div class="g2">' + fld('Date', '<input type="date" name="date" required value="' + esc(l.date) + '">') + fld('Montant TTC (€)', '<input type="number" name="montant" step="0.01" min="0" inputmode="decimal" required value="' + esc(l.montant) + '">') + '</div>' +
       fld('Nature', '<input name="nature" list="natures" required value="' + esc(l.nature) + '"><datalist id="natures"><option value="Abonnement logiciel"><option value="Repas suite à un déplacement chez "><option value="Titre de transport – déplacement chez "><option value="Taxi – déplacement chez "></datalist>') +
       '<div class="fld"><span>Facture</span><div id="facBox"></div>' +
@@ -844,7 +901,7 @@
     const all = arr(S.docs || {}).sort((a, b) => ((b.date || '') + b.createdAt) < ((a.date || '') + a.createdAt) ? -1 : 1);
     const k = ui.docFilter || 'all', q = (ui.docQ || '').toLowerCase();
     const list = all.filter(d => (k === 'all' || d.kind === k) && (!q || (d.title + ' ' + (d.fileName || '')).toLowerCase().includes(q)));
-    const chip = (kk, l) => '<button class="chip ' + (k === kk ? 'on' : '') + '" data-act="docF" data-k="' + kk + '">' + l + ' <small>' + (kk === 'all' ? all.length : all.filter(d => d.kind === kk).length) + '</small></button>';
+    const chip = (kk, l) => '<button class="chip ' + (k === kk ? 'on' : '') + '" data-act="docF" data-k="' + esc(kk) + '">' + l + ' <small>' + (kk === 'all' ? all.length : all.filter(d => d.kind === kk).length) + '</small></button>';
     let html = '<div class="chips">' + chip('all', 'Tout') + chip('facture', 'Factures') + chip('ndf', 'Notes de frais') + chip('conge', 'Congés') + chip('bulletin', 'Bulletins') + chip('autre', 'Autres') + '</div>';
     html += '<div class="g2" style="align-items:end"><label class="fld" style="margin:0"><span>Rechercher</span><input data-act="docQ" value="' + esc(ui.docQ || '') + '" placeholder="facture, congé…"></label><button class="btn" data-act="docAdd">+ Ajouter</button></div>';
     // congés sans demande
@@ -862,7 +919,7 @@
     const f = openSheet(KIND[d.kind] || 'Document',
       '<div class="btns"><button type="button" class="btn pri" id="docView">Ouvrir</button><button type="button" class="btn" id="docDl">Télécharger</button></div>' +
       fld('Titre', '<input name="title" value="' + esc(d.title) + '">') +
-      '<div class="g2">' + fld('Date', '<input type="date" name="date" value="' + esc(d.date) + '">') + fld('Type', '<select name="kind">' + Object.entries(KIND).map(([k, v]) => '<option value="' + k + '"' + (d.kind === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>') + '</div>' +
+      '<div class="g2">' + fld('Date', '<input type="date" name="date" value="' + esc(d.date) + '">') + fld('Type', '<select name="kind">' + Object.entries(KIND).map(([k, v]) => '<option value="' + esc(k) + '"' + (d.kind === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>') + '</div>' +
       '<div class="muted small">' + esc(d.fileName || '') + (d.size ? ' · ' + esc(fmtSize(d.size)) : '') + '</div>',
       async form => { const ok = await write('docs', id, Object.assign({}, d, { title: fv(form, 'title'), date: fv(form, 'date'), kind: fv(form, 'kind') })); if (ok) toast('Document mis à jour'); return ok !== false; },
       async () => {
@@ -977,23 +1034,23 @@
 
   function ptCard() {
     const day = L.todayISO(), p = (S.pointage || {})[day], c = ptCalc(p, true), h = hor();
-    const big = (k, lab, cls) => '<button class="btn ptb ' + (cls || '') + '" data-act="pt" data-k="' + k + '">' + esc(lab) + '</button>';
+    const big = (k, lab, cls) => '<button class="btn ptb ' + (cls || '') + '" data-act="pt" data-k="' + esc(k) + '">' + esc(lab) + '</button>';
     let state = '', btns = '';
     if (c.st === 'none') { state = 'Pas encore pointé aujourd\'hui'; btns = big('in', 'Arrivée', 'pri'); }
     else if (c.st === 'work') { state = 'Au travail depuis ' + c.since.replace(':', 'h'); btns = big('pause', 'Pause') + big('wc', 'WC') + big('out', 'Départ', 'pri'); }
     else if (c.st === 'pause' || c.st === 'wc') { state = (c.st === 'wc' ? 'Pause WC' : 'En pause') + ' depuis ' + c.since.replace(':', 'h') + ' (' + L.fmtMin(L.toMin(nowHM()) - L.toMin(c.since)) + ')'; btns = big('back', 'Reprise', 'pri'); }
     else { state = 'Journée terminée à ' + c.last.replace(':', 'h'); btns = big('back', 'Je reprends'); }
-    const tl = c.ev.length ? '<div class="ptl">' + c.ev.map(e => '<span class="pte pt-' + e.k + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '';
+    const tl = c.ev.length ? '<div class="ptl">' + c.ev.map(e => '<span class="pte pt-' + esc(e.k) + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '';
     const sug = overChoiceHTML(dayBal(day));
-    return '<section class="card pt"><div class="ct">Pointage · aujourd\'hui<span class="ctr"><button class="lnk" data-act="ptEdit" data-k="' + day + '">Modifier</button><button class="lnk" data-act="ptHist">Historique</button></span></div>' +
+    return '<section class="card pt"><div class="ct">Pointage · aujourd\'hui<span class="ctr"><button class="lnk" data-act="ptEdit" data-k="' + esc(day) + '">Modifier</button><button class="lnk" data-act="ptHist">Historique</button></span></div>' +
       '<div class="pts">' + esc(state) + '</div><div class="ptbs">' + btns + '</div>' + tl +
       (c.ev.length ? '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(c.work)) + stat('Pauses', L.fmtMin(c.pause)) + stat('WC', L.fmtMin(c.wc), c.nwc ? c.nwc + ' fois' : '') + '</div>' : '') + sug + soldeLine() + '</section>';
   }
 
   function ptEdit(day) {
     const p = (S.pointage || {})[day] || { ev: [] };
-    const opts = v => Object.keys(PT_LBL).map(k => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(PT_LBL[k]) + '</option>').join('');
-    const rowsH = ev => ev.map((e, i) => '<div class="pl"><select name="k' + i + '">' + opts(e.k) + '</select><input type="time" name="t' + i + '" value="' + esc(e.t) + '"><button type="button" class="x" data-rm="' + i + '" aria-label="Retirer">×</button></div>').join('');
+    const opts = v => Object.keys(PT_LBL).map(k => '<option value="' + esc(k) + '"' + (k === v ? ' selected' : '') + '>' + esc(PT_LBL[k]) + '</option>').join('');
+    const rowsH = ev => ev.map((e, i) => '<div class="pl"><select name="k' + esc(i) + '">' + opts(e.k) + '</select><input type="time" name="t' + esc(i) + '" value="' + esc(e.t) + '"><button type="button" class="x" data-rm="' + esc(i) + '" aria-label="Retirer">×</button></div>').join('');
     const f = openSheet('Pointage du ' + L.dayMonth(day),
       fld('Date', '<input type="date" name="date" value="' + esc(day) + '">') +
       '<div class="fld"><span>Pointages</span><div id="ptRows">' + rowsH(p.ev.length ? p.ev : [{ k: 'in', t: '' }]) + '</div><button type="button" class="btn sm" id="ptAdd">+ Ajouter un pointage</button></div>' +
@@ -1015,7 +1072,7 @@
     for (const d of days) if (d >= ws) wk += ptCalc(S.pointage[d], d === L.todayISO()).work;
     const body = '<div class="muted small">Cette semaine : ' + esc(L.fmtMin(wk)) + ' travaillées</div>' + (days.length ? days.map(d => {
       const c = ptCalc(S.pointage[d], d === L.todayISO());
-      return '<button type="button" class="row" data-ptday="' + d + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + esc((c.first || '–').replace(':', 'h') + ' → ' + (c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(c.pause) + (c.wc ? ' · WC ' + L.fmtMin(c.wc) : '')) + '</small></span><span class="rv"><b>' + esc(L.fmtMin(c.work)) + '</b>' + (c.st === 'out' ? (b => '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>')(dayBal(d)) : '') + '</span></button>';
+      return '<button type="button" class="row" data-ptday="' + esc(d) + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + esc((c.first || '–').replace(':', 'h') + ' → ' + (c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(c.pause) + (c.wc ? ' · WC ' + L.fmtMin(c.wc) : '')) + '</small></span><span class="rv"><b>' + esc(L.fmtMin(c.work)) + '</b>' + (c.st === 'out' ? (b => '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>')(dayBal(d)) : '') + '</span></button>';
     }).join('') : '<p class="muted">Aucun pointage pour l\'instant.</p>');
     const f = openSheet('Historique du pointage', body, async () => true);
     f.querySelector('button[value=save]').hidden = true;
@@ -1037,7 +1094,7 @@
     if (notifOn('astreinte') && dayMap[t] === c.moi && (workDay(t) || notifOn('astreinteWE'))) out.push(['ast', '📞 C\'est toi qui as le téléphone d\'astreinte aujourd\'hui.', '']);
     if (notifOn('bulletin')) {
       const pm = L.addMonths(L.monthOf(t), -1), b = S.bulletins[pm];
-      if (t >= nthWorkday(L.monthOf(t), +c.bulletinJour || 5) && (!b || b.netPaye == null || b.netPaye === '')) out.push(['bul', 'Ton bulletin de ' + L.monthLabel(pm) + ' devrait être arrivé : importe-le.', '<button class="btn sm pri" data-act="editBul" data-k="' + pm + '">Importer</button>']);
+      if (t >= nthWorkday(L.monthOf(t), +c.bulletinJour || 5) && (!b || b.netPaye == null || b.netPaye === '')) out.push(['bul', 'Ton bulletin de ' + L.monthLabel(pm) + ' devrait être arrivé : importe-le.', '<button class="btn sm pri" data-act="editBul" data-k="' + esc(pm) + '">Importer</button>']);
     }
     if (notifOn('finMois')) {
       const end = L.addDays(L.addMonths(L.monthOf(t), 1) + '-01', -1);
@@ -1051,7 +1108,7 @@
   }
   function remindersHTML() {
     const r = reminders(); if (!r.length) return '';
-    return r.map(([k, msg, btns]) => '<section class="card rmd"><button class="x" data-act="rmdX" data-k="' + k + '" aria-label="Masquer">×</button><div>' + esc(msg) + '</div>' + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</section>').join('');
+    return r.map(([k, msg, btns]) => '<section class="card rmd"><button class="x" data-act="rmdX" data-k="' + esc(k) + '" aria-label="Masquer">×</button><div>' + esc(msg) + '</div>' + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</section>').join('');
   }
 
   // ---------- Fichier agenda (.ics) ----------
@@ -1092,8 +1149,8 @@
 
   function notifCard() {
     const c = cfg(), h = hor(), n = Object.assign({}, NOTIF_DEF, c.notif || {});
-    const tg = (k, lab, sub) => '<label class="tgl"><input type="checkbox" data-notif="' + k + '"' + (n[k] ? ' checked' : '') + '><span><b>' + esc(lab) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></label>';
-    const tm = (k, lab) => '<label class="fld"><span>' + esc(lab) + '</span><input type="time" data-hor="' + k + '" value="' + esc(h[k]) + '"></label>';
+    const tg = (k, lab, sub) => '<label class="tgl"><input type="checkbox" data-notif="' + esc(k) + '"' + (n[k] ? ' checked' : '') + '><span><b>' + esc(lab) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></label>';
+    const tm = (k, lab) => '<label class="fld"><span>' + esc(lab) + '</span><input type="time" data-hor="' + esc(k) + '" value="' + esc(h[k]) + '"></label>';
     return '<section class="card"><div class="ct">Pointage et rappels</div>' +
       tg('pointage', 'Pointage', 'Arrivée, pause, reprise et départ') +
       tg('astreinte', 'Astreinte du jour', 'Quand c\'est toi qui as le téléphone') + tg('astreinteWE', 'Astreinte le week-end aussi', '') +
@@ -1211,12 +1268,14 @@
   function balances() {
     const days = Object.keys(S.pointage || {}).sort().map(dayBal).filter(b => b.done && b.c.ev.length);
     const tot = days.reduce((s, b) => s + b.eff, 0);
-    return { days, tot, pending: days.filter(b => b.pending) };
+    const plus = days.reduce((s, b) => s + Math.max(0, b.eff), 0), minus = days.reduce((s, b) => s + Math.max(0, -b.eff), 0);
+    const pending = days.filter(b => b.pending);
+    return { days, tot, plus, minus, pending, pendMin: pending.reduce((s, b) => s + b.over, 0) };
   }
   function overChoiceHTML(b) {
     if (!(b.done && b.over >= 15)) return '';
     const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' : '';
-    const btn = (k, lab, pri) => '<button class="btn sm' + (pri ? ' pri' : '') + (b.ch === k ? ' on' : '') + '" data-act="ptChoice" data-k="' + k + ':' + b.iso + '">' + esc(lab) + '</button>';
+    const btn = (k, lab, pri) => '<button class="btn sm' + (pri ? ' pri' : '') + (b.ch === k ? ' on' : '') + '" data-act="ptChoice" data-k="' + esc(k + ':' + b.iso) + '">' + esc(lab) + '</button>';
     return '<div class="ptsug"><b>' + esc(L.fmtMin(b.c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(b.over)) + ' de plus que ta journée de ' + esc(L.fmtMin(b.exp || jourMin())) + '. Que faire de ce temps ?' +
       '<div class="btns">' + btn('cree', 'Heure sup', !b.ch) + btn('compte', 'Temps de travail') + btn('ignore', 'Ignorer') + '</div>' +
       '<div class="small muted">Heure sup : payée, elle ne rattrape pas un retard. Temps de travail : compte dans ton solde et rattrape les jours plus courts. Ignorer : pas compté.</div>' + cur + '</div>';
@@ -1245,9 +1304,11 @@
     const mHS = inM.filter(b => b.ch === 'cree').reduce((s, b) => s + Math.min(b.hsMin, b.over), 0);
     let html = monthNav('month', m) +
       '<section class="card hero"><div class="hl">Solde d\'heures global</div><div class="sv big ' + (B.tot < 0 ? 'neg' : 'pos') + '">' + esc(sgn(B.tot)) + '</div>' +
-      '<div class="hrow">' + esc(B.tot < 0 ? 'Il te reste ' + L.fmtMin(-B.tot) + ' à rattraper.' : B.tot > 0 ? 'Tu as ' + L.fmtMin(B.tot) + ' d\'avance.' : 'Tu es à l\'équilibre.') + '</div></section>' +
+      '<div class="hrow">' + esc(B.tot < 0 ? 'Il te reste ' + L.fmtMin(-B.tot) + ' à rattraper.' : B.tot > 0 ? 'Tu as ' + L.fmtMin(B.tot) + ' d\'avance.' : 'Tu es à l\'équilibre.') + '</div>' +
+      '<div class="bal3"><span><small>Jours en plus</small><b class="pos">' + esc(sgn(B.plus)) + '</b></span><span><small>Jours en moins</small><b class="neg">' + esc(sgn(-B.minus)) + '</b></span><span><small>Dont à traiter</small><b>' + esc(sgn(B.pendMin)) + '</b></span></div>' +
+      '<div class="small muted">' + esc('Solde = jours en plus − jours en moins. Les dépassements à traiter y sont déjà comptés tant que tu n\'as pas choisi ; ceux de moins de 15 min et les retards comptent directement.') + '</div></section>' +
       '<div class="grid3">' + stat('Travaillé', L.fmtMin(mWork), L.monthLabel(m)) + stat('Attendu', L.fmtMin(mExp), inM.length + ' j pointés') + stat('Solde du mois', sgn(mEff), mHS ? 'HS ' + L.fmtMin(mHS) : '') + '</div>';
-    if (B.pending.length) html += '<section class="card rmd"><div><b>' + B.pending.length + ' dépassement' + (B.pending.length > 1 ? 's' : '') + ' à traiter</b> : choisis heure sup, temps de travail ou ignorer.</div><div class="btns">' + B.pending.slice(0, 4).map(b => '<button class="btn sm" data-act="ptDay" data-k="' + b.iso + '">' + esc(L.dayMonth(b.iso) + ' · +' + L.fmtMin(b.over)) + '</button>').join('') + '</div></section>';
+    if (B.pending.length) html += '<section class="card rmd"><div><b>' + B.pending.length + ' dépassement' + (B.pending.length > 1 ? 's' : '') + ' à traiter</b> : choisis heure sup, temps de travail ou ignorer.</div><div class="btns">' + B.pending.slice(0, 4).map(b => '<button class="btn sm" data-act="ptDay" data-k="' + esc(b.iso) + '">' + esc(L.dayMonth(b.iso) + ' · +' + L.fmtMin(b.over)) + '</button>').join('') + '</div></section>';
     // semaines du mois
     const first = m + '-01', last = L.addDays(L.addMonths(m, 1) + '-01', -1);
     for (let ws = L.weekStart(first); ws <= last; ws = L.addDays(ws, 7)) {
@@ -1258,7 +1319,7 @@
         if (has) any = true;
         if (!has && !b.exp) continue;
         const tag = !has ? '<small class="muted">non pointé</small>' : !b.done ? '<small class="muted">en cours</small>' : b.pending ? '<span class="tag t-astreinte">à choisir</span>' : b.ch && b.over >= 15 ? '<small class="muted">' + esc(CHOIX[b.ch]) + '</small>' : '';
-        rows += '<button class="row" data-act="ptDay" data-k="' + d + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + (has ? esc((b.c.first || '–').replace(':', 'h') + ' → ' + (b.c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(b.c.pause) + (b.c.wc ? ' · WC ' + L.fmtMin(b.c.wc) : '')) : '') + '</small></span><span class="rv"><b>' + (has ? esc(L.fmtMin(b.c.work)) : '–') + '</b>' + (has && b.done ? '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>' : '') + tag + '</span></button>';
+        rows += '<button class="row" data-act="ptDay" data-k="' + esc(d) + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + (has ? esc((b.c.first || '–').replace(':', 'h') + ' → ' + (b.c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(b.c.pause) + (b.c.wc ? ' · WC ' + L.fmtMin(b.c.wc) : '')) : '') + '</small></span><span class="rv"><b>' + (has ? esc(L.fmtMin(b.c.work)) : '–') + '</b>' + (has && b.done ? '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>' : '') + tag + '</span></button>';
       }
       if (!rows || !any) continue;
       html += '<section class="card"><div class="ct">Semaine du ' + esc(L.dayMonth(ws)) + '<span class="ctr"><span>' + esc(L.fmtMin(w) + ' / ' + L.fmtMin(e)) + '</span><b class="' + (ef < 0 ? 'neg' : ef > 0 ? 'pos' : '') + '">' + esc(sgn(ef)) + '</b></span></div>' + rows + '</section>';
@@ -1268,7 +1329,7 @@
   }
   function openDay(iso) {
     const b = dayBal(iso);
-    const tl = b.c.ev.length ? '<div class="ptl">' + b.c.ev.map(e => '<span class="pte pt-' + e.k + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '<p class="muted">Aucun pointage ce jour-là.</p>';
+    const tl = b.c.ev.length ? '<div class="ptl">' + b.c.ev.map(e => '<span class="pte pt-' + esc(e.k) + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '<p class="muted">Aucun pointage ce jour-là.</p>';
     const f = openSheet(L.JOURS[L.dow(iso)] + ' ' + L.dayMonth(iso),
       tl + '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(b.c.work)) + stat('Attendu', L.fmtMin(b.exp)) + stat('Solde', b.done ? sgn(b.eff) : '–') + '</div>' +
       '<div class="grid3 ptt">' + stat('Pauses', L.fmtMin(b.c.pause)) + stat('WC', L.fmtMin(b.c.wc), b.c.nwc ? b.c.nwc + ' fois' : '') + stat('Heures sup', L.fmtMin(b.hsMin)) + '</div>' +
@@ -1276,6 +1337,37 @@
     f.querySelector('button[value=save]').hidden = true;
     f.querySelector('#dEdit').onclick = () => { closeSheet(); ptEdit(iso); };
     f.onclick = ev => { const x = ev.target.closest('[data-act=ptChoice]'); if (!x) return; const [ch, d] = x.dataset.k.split(':'); closeSheet(); setChoice(ch, d); };
+  }
+
+  // ===================== Convention collective =====================
+  function convCard() {
+    const c = cfg(), R = L.rules(c), C = L.CONVENTIONS, y = L.todayISO().slice(0, 4), used = L.hsYear(arr(S.entries), y);
+    const def = L.rules(Object.assign({}, c, { tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '' }));
+    const num = (k, lab, d, step, help) => '<label class="fld"><span>' + esc(lab) + '</span><input type="number" min="0" step="' + (step || '1') + '" data-cfgopt="' + esc(k) + '" placeholder="' + esc(d) + '" value="' + esc(c[k] === '' || c[k] == null || +c[k] === +d ? '' : c[k]) + '">' + (help ? '<small>' + esc(help) + '</small>' : '') + '</label>';
+    const anc = R.anciennete.length ? R.anciennete.map(([a, j, ag]) => j + ' j après ' + a + ' ans' + (ag ? ' (si ' + ag + ' ans ou plus)' : '')).join(' · ') : 'aucun';
+    const nowAnc = L.ancienneteDays(c, L.todayISO());
+    return '<section class="card"><div class="ct">Convention collective</div>' +
+      '<label class="fld"><span>Convention</span><select data-conv="1">' + Object.keys(C).map(k => '<option value="' + esc(k) + '"' + (k === R.key ? ' selected' : '') + '>' + esc(C[k].nom) + '</option>').join('') + '</select></label>' +
+      (R.key === 'syntec' ? '<label class="fld"><span>Statut</span><select data-cfg="statut"><option value="etam"' + (c.statut === 'etam' ? ' selected' : '') + '>ETAM (contingent 130 h)</option><option value="cadre"' + (c.statut !== 'etam' ? ' selected' : '') + '>Ingénieur ou cadre (contingent 220 h)</option></select></label>' : '') +
+      (R.anciennete.some(r => r[2]) ? '<label class="fld"><span>Date de naissance</span><input type="date" data-cfg="naissance" value="' + esc(c.naissance || '') + '"><small>Facultatif : certains congés d\'ancienneté dépendent de l\'âge.</small></label>' : '') +
+      '<div class="rules"><div><b>Heures sup</b> <span>' + esc(R.taux1 + ' % pour les ' + R.seuil + ' premières heures au-delà de 35 h par semaine, ' + R.taux2 + ' % ensuite') + '</span></div>' +
+      '<div><b>Contingent annuel</b> <span>' + esc(R.contingent + ' h') + '</span> · <span class="' + (used > R.contingent ? 'neg' : '') + '">' + esc(L.fmtH(used) + ' utilisées en ' + y) + '</span></div>' +
+      '<div><b>Congés d\'ancienneté</b> <span>' + esc(anc) + '</span>' + (nowAnc ? ' · <b>' + esc(nowAnc + ' j pour toi') + '</b>' : '') + '</div>' +
+      (R.primeVacances ? '<div><b>Prime de vacances</b> <span>obligatoire, au moins 10 % de la masse des indemnités de congés payés</span></div>' : '') + '</div>' +
+      '<details class="adv"><summary>Accord d\'entreprise : modifier les règles</summary><p class="small muted">Un accord d\'entreprise peut fixer d\'autres taux (jamais moins de 10 %) ou un autre contingent. Laisse vide pour garder la règle de la convention.</p>' +
+      '<div class="g2">' + num('tauxHS1', 'Majoration 1 (%)', def.taux1) + num('seuil25', 'Heures au 1er taux / semaine', def.seuil, '0.5') + '</div><div class="g2">' + num('tauxHS2', 'Majoration 2 (%)', def.taux2) + num('contingent', 'Contingent annuel (h)', def.contingent) + '</div></details>' +
+      '<p class="small muted">Règles simplifiées, à vérifier avec ta convention, ton accord d\'entreprise et ton bulletin. Sources : Code du travail, Légifrance, code.travail.gouv.fr.</p></section>';
+  }
+  function convChange(t) {
+    if (t.dataset.conv) { saveCfg({ convention: t.value, tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '' }); return true; }
+    if (t.dataset.cfgopt) {
+      const k = t.dataset.cfgopt, v = t.value.trim();
+      if (v === '') { saveCfg({ [k]: '' }); return true; }
+      const n = +v; if (!isFinite(n) || n < 0 || n > 10000) { toast('Valeur invalide', true); t.value = ''; return true; }
+      if ((k === 'tauxHS1' || k === 'tauxHS2') && n < 10) toast('Le taux ne peut pas être inférieur à 10 % : 10 % sera appliqué', true);
+      saveCfg({ [k]: n }); return true;
+    }
+    return false;
   }
 
   // ===================== Synchronisation (optionnelle) =====================
@@ -1292,21 +1384,29 @@
   async function syncKey() {
     if (cryptoKey) return cryptoKey;
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(SYNC.token), 'PBKDF2', false, ['deriveKey']);
-    cryptoKey = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('overclock-sync-v1'), iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    cryptoKey = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('overclock-sync-v2'), iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     return cryptoKey;
   }
-  async function seal(obj) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await syncKey(), new TextEncoder().encode(JSON.stringify(obj))); return { v: 1, iv: b64(iv), ct: b64(new Uint8Array(ct)) }; }
-  async function unseal(box) { const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, await syncKey(), unb64(box.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
+  // Identifiant envoyé au serveur : empreinte de la clé, jamais la clé elle-même.
+  // Le serveur (et son administrateur) ne connaît donc pas la clé qui sert à chiffrer.
+  async function authId(secret) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('overclock-auth-v2:' + secret)));
+    return [...h].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const genSecret = () => b64(crypto.getRandomValues(new Uint8Array(24))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  async function seal(obj) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await syncKey(), new TextEncoder().encode(JSON.stringify(obj))); return { v: 2, iv: b64(iv), ct: b64(new Uint8Array(ct)) }; }
+  async function unseal(box) { if (!box || box.v !== 2 || typeof box.iv !== 'string' || typeof box.ct !== 'string') throw new Error('Format de données inconnu'); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, await syncKey(), unb64(box.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
   const snapshot = () => ({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg });
   async function api(method, body) {
-    const r = await fetch(SYNC.url, { method, headers: Object.assign({ 'X-Overclock-Token': SYNC.token }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    const r = await fetch(SYNC.url, { method, credentials: 'omit', referrerPolicy: 'no-referrer', headers: Object.assign({ 'X-Overclock-Token': await authId(SYNC.token) }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     let j = null; try { j = await r.json(); } catch (e) { }
-    if (r.status === 401) throw new Error('Clé de synchronisation refusée par le serveur');
+    if (r.status === 401) throw new Error('Clé refusée : l\'identifiant serveur n\'est pas enregistré sur le serveur');
+    if (r.status === 429) throw new Error('Trop de tentatives : réessaie dans 15 minutes');
     if (!r.ok && r.status !== 409) throw new Error('Serveur injoignable (' + r.status + ')');
     return { status: r.status, j: j || {} };
   }
   function syncStatus(txt, bad) { SYNC.err = bad ? txt : ''; syncSave(); if (syncOn()) setStatus(txt, bad ? 'warn' : 'ok'); }
-  function applyRemote(data) { syncApplying = true; Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {} }, data); persist(); syncApplying = false; render(); }
+  function applyRemote(data) { syncApplying = true; Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {} }, cleanData(data)); persist(); syncApplying = false; render(); }
   // Récupère la version du serveur ; en cas de modifications locales non envoyées, demande laquelle garder
   async function syncPull(manual) {
     if (!syncOn() || syncBusy) return; syncBusy = true; let next = null;
@@ -1336,6 +1436,11 @@
     if (next === 'pull') return syncPull();
   }
   function syncDirty() { if (syncApplying || !syncOn()) return; SYNC.dirty = true; syncSave(); clearTimeout(syncT); syncT = setTimeout(syncPush, 1500); }
+  // Adresse de synchro : chemin relatif, https://, ou http:// uniquement en local (jamais de données en clair sur le réseau)
+  function syncUrlOk(u) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith('//')) { try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(x.hostname)); } catch (e) { return false; } }
+    return /^[\w./-]{1,200}$/.test(u);
+  }
   async function syncEnable(url, token, firstPush) {
     SYNC = { url, token, rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave();
     try {
@@ -1355,16 +1460,21 @@
       (on ? '<p class="small">' + (SYNC.err ? '<span class="neg">' + esc(SYNC.err) + '</span>' : 'Active · dernière synchro ' + esc(when || '–')) + '</p><p class="small muted">' + esc(SYNC.url) + '</p><div class="btns"><button class="btn" data-act="syncNow">Synchroniser maintenant</button><button class="btn" data-act="syncOff">Désactiver</button></div>'
         : '<p class="small">Par défaut, tes données restent sur cet appareil. Si tu héberges Overclock avec son module de synchro (Cloudflare Pages, hébergement PHP, VPS…), tu peux les retrouver sur tous tes appareils. Elles sont chiffrées avant l\'envoi : le serveur ne peut pas les lire.</p>' +
           '<label class="fld"><span>Adresse de synchro</span><input id="syUrl" placeholder="api/sync" value="' + esc(SYNC.url || (location.protocol.startsWith('http') ? 'api/sync' : '')) + '"><small>Cloudflare Pages : api/sync · hébergement PHP : api/sync.php</small></label>' +
-          '<label class="fld"><span>Clé de synchronisation</span><input id="syTok" type="password" autocomplete="off"><small>La même que sur le serveur, et sur tous tes appareils. Elle sert aussi à chiffrer : garde-la, sans elle les données du serveur sont illisibles.</small></label>' +
+          '<label class="fld"><span>Clé secrète</span><input id="syTok" type="password" autocomplete="off" minlength="16" maxlength="200"><small>Au moins 16 caractères. La même sur tous tes appareils. Elle chiffre tes données : ne la donne à personne, et garde-la (sans elle, les données du serveur sont illisibles).</small></label>' +
+          '<div class="btns"><button class="btn" data-act="syncGen">Générer une clé</button><button class="btn" data-act="syncShow">Afficher</button></div>' +
+          '<label class="fld"><span>Identifiant serveur</span><input id="syId" readonly placeholder="calculé à partir de la clé"><small>C\'est lui, et seulement lui, qu\'on ajoute dans la configuration du serveur (SYNC_TOKENS ou config.php). Il ne permet pas de déchiffrer tes données.</small></label>' +
           '<button class="btn pri" data-act="syncOn">Activer la synchronisation</button>') +
       '<p class="small muted">Les fichiers joints (bulletins PDF, factures, photos) restent sur l\'appareil où tu les as ajoutés.</p></section>';
   }
   async function syncAction(a) {
-    if (a === 'syncOn') { const url = ($('#syUrl').value || '').trim(), tok = ($('#syTok').value || '').trim(); if (!url || tok.length < 12) return toast('Indique l\'adresse et une clé d\'au moins 12 caractères', true); await syncEnable(url, tok); render(); }
+    if (a === 'syncGen') { const k = genSecret(); $('#syTok').value = k; $('#syTok').type = 'text'; $('#syId').value = await authId(k); return; }
+    if (a === 'syncShow') { const i = $('#syTok'); i.type = i.type === 'password' ? 'text' : 'password'; return; }
+    if (a === 'syncOn') { const url = ($('#syUrl').value || '').trim(), tok = ($('#syTok').value || '').trim(); if (!url || tok.length < 16 || tok.length > 200) return toast('Indique l\'adresse et une clé de 16 à 200 caractères', true); if (!syncUrlOk(url)) return toast('Adresse refusée : utilise https:// (ou un chemin comme api/sync)', true); await syncEnable(url, tok); render(); }
     if (a === 'syncNow') { await syncPull(true); render(); }
     if (a === 'syncOff') { if (!(await ask('Désactiver la synchronisation sur cet appareil ? Les données restent ici et sur le serveur.', 'Désactiver'))) return; SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); setStatus('Enregistré sur cet appareil', 'ok'); render(); }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && syncOn()) syncPull(); });
+  document.addEventListener('input', e => { if (e.target.id !== 'syTok') return; const v = e.target.value.trim(), o = $('#syId'); if (!o) return; if (v.length < 16) { o.value = ''; return; } authId(v).then(h => { if (e.target.value.trim() === v) o.value = h; }); });
 
   // ===================== Tutoriel et assistant de démarrage =====================
   const TUTO_KEY = 'overclock-tuto', WIZ_KEY = 'overclock-wizard';
@@ -1399,19 +1509,20 @@
   function openWizard(step) {
     step = Math.max(0, Math.min(WIZ_N - 1, step || 0));
     try { localStorage.setItem(WIZ_KEY, String(step)); } catch (e) { }
-    const c = Object.assign({ jourH: 7 }, cfg()), h = (k, lab, type, extra) => fld(lab, '<input name="' + k + '" type="' + (type || 'text') + '"' + (extra || '') + ' value="' + esc(c[k] ?? '') + '">');
+    const c = Object.assign({ jourH: 7 }, cfg()), h = (k, lab, type, extra) => fld(lab, '<input name="' + esc(k) + '" type="' + (type || 'text') + '"' + (extra || '') + ' value="' + esc(c[k] ?? '') + '">');
     const sal = (c.salaires || []).slice(-1)[0] || { from: c.entree, brut: '' };
     const titles = ['Toi et ton contrat', 'Rémunération', 'Primes de l\'année', 'Astreinte', 'Bulletins de paie', 'Interventions d\'astreinte'];
     let body = '<div class="muted small">Étape ' + (step + 1) + ' sur ' + WIZ_N + '</div>';
     if (step === 0) body += '<div class="g2">' + h('prenom', 'Prénom') + h('nom', 'Nom') + '</div>' + h('entreprise', 'Entreprise') + fld('Date d\'entrée', '<input type="date" name="entree" value="' + esc(c.entree || '') + '">') +
-      fld('Convention collective', '<select name="convention"><option value="syntec"' + (c.convention !== 'autre' ? ' selected' : '') + '>Syntec (bureaux d\'études, numérique, conseil)</option><option value="autre"' + (c.convention === 'autre' ? ' selected' : '') + '>Autre</option></select>') +
+      fld('Convention collective', '<select name="convention">' + Object.keys(L.CONVENTIONS).map(k => '<option value="' + esc(k) + '"' + (L.rules(c).key === k ? ' selected' : '') + '>' + esc(L.CONVENTIONS[k].nom) + '</option>').join('') + '</select>', 'Elle fixe les majorations, le contingent d\'heures sup et les congés d\'ancienneté. Tu la trouves sur ton bulletin de paie (ligne « Convention collective » ou IDCC).') +
+      fld('Statut', '<select name="statut"><option value="etam"' + (c.statut === 'etam' ? ' selected' : '') + '>ETAM (employé, technicien, agent de maîtrise)</option><option value="cadre"' + (c.statut !== 'etam' ? ' selected' : '') + '>Ingénieur ou cadre</option></select>') +
       '<div class="g2">' + h('jourH', 'Journée de travail (h)', 'number', ' step="0.25"') + h('heuresMois', 'Heures mensuelles', 'number', ' step="0.01"') + '</div>';
     if (step === 1) body += fld('Salaire brut annuel (€)', '<input name="brut" type="number" step="100" value="' + esc(sal.brut) + '">', 'Celui de ton contrat ou de ta dernière augmentation. L\'historique se gère dans Réglages.') +
       fld('Depuis le', '<input type="date" name="from" value="' + esc(sal.from || c.entree || '') + '">') +
       '<div class="g2">' + h('transport', 'Remboursement transport (€ / mois)', 'number', ' step="0.01"') + h('mutuelle', 'Mutuelle, part salariale (€ / mois)', 'number', ' step="0.01"') + '</div>' +
       '<div class="g2">' + h('tauxCotis', 'Cotisations salariales (% du brut)', 'number', ' step="0.05"') + h('pasTaux', 'Taux de prélèvement à la source (%)', 'number', ' step="0.1"') + '</div>' +
       '<small class="muted">Navigo : l\'employeur rembourse au moins 50 % de l\'abonnement. Mutuelle : regarde la ligne « Complémentaire santé » de ton bulletin, colonne salarié.</small>';
-    if (step === 2) body += '<p class="small">' + (c.convention !== 'autre' ? 'Convention Syntec : une <b>prime de vacances</b> est obligatoire. Elle vaut au moins 10 % de la masse globale des indemnités de congés payés de l\'entreprise ; elle est souvent versée en mai ou juin, parfois intégrée à une autre prime. Vérifie sur tes bulletins ou demande aux RH.' : 'Selon ta convention ou ton entreprise, tu peux avoir une prime de vacances, un 13e mois ou une prime de fin d\'année.') + '</p>' +
+    if (step === 2) body += '<p class="small">' + (L.rules(c).primeVacances ? 'Convention Syntec : une <b>prime de vacances</b> est obligatoire. Elle vaut au moins 10 % de la masse globale des indemnités de congés payés de l\'entreprise ; elle est souvent versée en mai ou juin, parfois intégrée à une autre prime. Vérifie sur tes bulletins ou demande aux RH.' : 'Selon ta convention ou ton entreprise, tu peux avoir une prime de vacances, un 13e mois ou une prime de fin d\'année.') + '</p>' +
       '<div class="g2">' + fld('Prime de vacances (€ brut)', '<input name="pvMontant" type="number" step="1" min="0">') + fld('Versée en', '<select name="pvMois">' + L.MOIS.map((x, k) => '<option value="' + (k + 1) + '"' + (k === 5 ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>') + '</div>' +
       '<div class="g2">' + fld('13e mois / prime de fin d\'année (€ brut)', '<input name="feMontant" type="number" step="1" min="0">') + fld('Versée en', '<select name="feMois">' + L.MOIS.map((x, k) => '<option value="' + (k + 1) + '"' + (k === 10 ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>') + '</div>' +
       '<small class="muted">Laisse vide si tu n\'en as pas. Elles seront ajoutées comme primes sur le prochain mois de paie concerné ; tu pourras les modifier dans Saisies → Primes.</small>';
@@ -1423,7 +1534,7 @@
       '<div class="btns"><button type="button" class="btn pri" id="wPaste">Coller mes interventions</button></div><p class="small muted">Ensuite, pense à télécharger tes rappels dans Réglages → Pointage et rappels.</p>';
     const f = openSheet(titles[step], body, async form => {
       const g = k => fv(form, k);
-      if (step === 0) saveCfg({ prenom: g('prenom'), nom: g('nom'), entreprise: g('entreprise'), entree: g('entree') || c.entree, convention: g('convention'), jourH: +g('jourH') || 7, heuresMois: +g('heuresMois') || 151.67, signature: g('prenom') || c.signature });
+      if (step === 0) saveCfg({ prenom: g('prenom'), nom: g('nom'), entreprise: g('entreprise'), entree: g('entree') || c.entree, convention: g('convention'), statut: g('statut'), tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '', jourH: +g('jourH') || 7, heuresMois: +g('heuresMois') || 151.67, signature: g('prenom') || c.signature });
       if (step === 1) { const s = (c.salaires || []).slice(); const nv = { from: g('from') || c.entree, brut: +g('brut') || 0 }; if (s.length <= 1) s.splice(0, 1, nv); else if (s[s.length - 1].from === nv.from) s[s.length - 1] = nv; else s.push(nv); saveCfg({ salaires: s, transport: +g('transport') || 0, mutuelle: +g('mutuelle') || 0, tauxCotis: +g('tauxCotis') || 22, pasTaux: +g('pasTaux') || 0 }); }
       if (step === 2) {
         const next = mo => { const t0 = L.monthOf(L.todayISO()), y = +t0.slice(0, 4), m = y + '-' + L.pad(+mo); return m >= t0 ? m : (y + 1) + '-' + L.pad(+mo); };
@@ -1458,7 +1569,7 @@
       if (a === 'resetAll') { resetAll(); return; }
       if (a === 'lang') { if (k !== L.LANG) I18N.setLang(k); return; }
       if (a === 'tuto') { openTuto(0); return; }
-      if (a === 'syncOn' || a === 'syncNow' || a === 'syncOff') { syncAction(a); return; }
+      if (a === 'syncOn' || a === 'syncNow' || a === 'syncOff' || a === 'syncGen' || a === 'syncShow') { syncAction(a); return; }
       if (a === 'wizard') { let w = 0; try { w = +localStorage.getItem(WIZ_KEY) || 0; } catch (e) { } openWizard(w); return; }
       if (a === 'loadDemo') { ask('Remplacer tes données actuelles par les données de démonstration ?', 'Charger la démo').then(ok => ok && loadDemo(true)); return; }
       if (a === 'goFrais') { ui.view = 'frais'; ui.ndfOpen = null; saveUI(); render(); return; }
@@ -1479,6 +1590,7 @@
       const t = ev.target;
       if (fraisChange(t)) return;
       if (notifChange(t)) return;
+      if (convChange(t)) return;
       if (t.dataset.abo) { const c0 = cfg(); const ab = Object.assign({}, (c0.abos || [])[0]); ab[t.dataset.abo] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? +t.value : t.value; saveCfg({ abos: [ab].concat((c0.abos || []).slice(1)) }); return; }
       if (t.dataset.act === 'listMonth') { ui.listMonth = t.value; render(); }
       else if (t.dataset.act === 'globalPer') { ui.globalPer = t.value; render(); }
@@ -1503,7 +1615,7 @@
   }
   function askMulti(msg, btns) {
     return new Promise(res => {
-      const d = $('#ask'); d.innerHTML = '<p>' + esc(msg) + '</p><div class="btns col">' + btns.map((b, i) => '<button class="btn' + (b.pri ? ' pri' : '') + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('') + '</div>';
+      const d = $('#ask'); d.innerHTML = '<p>' + esc(msg) + '</p><div class="btns col">' + btns.map((b, i) => '<button class="btn' + (b.pri ? ' pri' : '') + '" data-i="' + esc(i) + '">' + esc(b.label) + '</button>').join('') + '</div>';
       d.onclick = ev => { const b = ev.target.closest('[data-i]'); if (!b) return; d.close(); res(btns[+b.dataset.i].v); };
       d.oncancel = () => res(null);
       d.showModal();
@@ -1544,7 +1656,7 @@
   const durStr = m => m == null ? '' : (Math.floor(m / 60) + 'h' + (m % 60 ? L.pad(m % 60) : ''));
   function plagesHTML(pl) {
     pl = pl && pl.length ? pl : [['', '']];
-    return '<div class="plages">' + pl.map((p, i) => '<div class="pl"><input type="time" name="pa' + i + '" value="' + esc(p[0]) + '"><span>→</span><input type="time" name="pb' + i + '" value="' + esc(p[1]) + '"><button type="button" class="x" data-rmpl="' + i + '" aria-label="Retirer">×</button></div>').join('') + '</div><button type="button" class="link" data-addpl>+ Ajouter une plage</button>';
+    return '<div class="plages">' + pl.map((p, i) => '<div class="pl"><input type="time" name="pa' + esc(i) + '" value="' + esc(p[0]) + '"><span>→</span><input type="time" name="pb' + esc(i) + '" value="' + esc(p[1]) + '"><button type="button" class="x" data-rmpl="' + esc(i) + '" aria-label="Retirer">×</button></div>').join('') + '</div><button type="button" class="link" data-addpl>+ Ajouter une plage</button>';
   }
   function readPlages(f) { const out = []; for (let i = 0; i < 10; i++) { if (!f.elements['pa' + i]) break; const a = f.elements['pa' + i].value, b = f.elements['pb' + i].value; if (a || b) out.push([a, b]); } return out; }
   const fld = (lab, inner, help) => '<label class="fld"><span>' + lab + '</span>' + inner + (help ? '<small>' + help + '</small>' : '') + '</label>';
@@ -1580,7 +1692,7 @@
       '<div class="fld"><span>Plages horaires</span><div class="plwrap">' + plagesHTML(e.plages) + '</div><small id="calcd"></small></div>' +
       fld('Durée retenue', '<input name="duree" inputmode="text" placeholder="ex. 1h, 1h30, 2" value="' + esc(durStr(e.duree)) + '">', 'C\'est cette durée qui compte. Par défaut : la durée des plages.') +
       '<div class="quick"><button type="button" class="chip" data-q="exact">Durée exacte</button><button type="button" class="chip" data-q="down">Heure inférieure</button><button type="button" class="chip" data-q="up">Heure entamée</button></div>' +
-      fld('Autorisée par ton employeur ?', '<select name="autorise">' + [['', 'À confirmer'], ['oui', 'Oui, demandée ou autorisée'], ['non', 'Non']].map(([v, l]) => '<option value="' + v + '"' + ((e.autorise ?? (id ? 'oui' : '')) === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>', HS_AUTH_HELP) +
+      fld('Autorisée par ton employeur ?', '<select name="autorise">' + [['', 'À confirmer'], ['oui', 'Oui, demandée ou autorisée'], ['non', 'Non']].map(([v, l]) => '<option value="' + esc(v) + '"' + ((e.autorise ?? (id ? 'oui' : '')) === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>', HS_AUTH_HELP) +
       fld('Description', '<textarea name="desc" rows="3">' + esc(e.desc) + '</textarea>') +
       fld('Mois de paie', '<input type="month" name="paie" value="' + esc(e.paie || L.monthOf(e.date)) + '">', 'Change-le si la ligne doit partir sur un autre récap.'),
       async form => {
@@ -1600,7 +1712,7 @@
 
   function formAst(id, e) {
     e = e || { date: L.todayISO(), plages: [['', '']], statut: 'En cours', prio: 'Moyen', effMin: null, duree: null };
-    const sel = (n, opts, v) => '<select name="' + n + '">' + opts.map(o => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + (v && !opts.includes(v) ? '<option selected>' + esc(v) + '</option>' : '') + '</select>';
+    const sel = (n, opts, v) => '<select name="' + esc(n) + '">' + opts.map(o => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + (v && !opts.includes(v) ? '<option selected>' + esc(v) + '</option>' : '') + '</select>';
     const f = openSheet(id ? 'Modifier l\'astreinte' : 'Nouvelle astreinte',
       '<div class="g2">' + fld('Statut', sel('statut', ['En cours', 'Terminé', '?'], e.statut)) + fld('Priorité', sel('prio', ['Basse', 'Moyen', 'Haute', 'Bloquant', 'Majeur', 'Planifiée'], e.prio)) + '</div>' +
       fld('Date', '<input type="date" name="date" required value="' + esc(e.date) + '">') +
@@ -1790,13 +1902,13 @@
 
   function openBulletin(m) {
     const b = S.bulletins[m] || { mois: m };
-    const n = (k, lab, step) => fld(lab, '<input type="number" step="' + (step || '0.01') + '" name="' + k + '" value="' + esc(b[k] ?? '') + '">');
+    const n = (k, lab, step) => fld(lab, '<input type="number" step="' + (step || '0.01') + '" name="' + esc(k) + '" value="' + esc(b[k] ?? '') + '">');
     const bd = bulDoc(m);
     const f = openSheet('Bulletin de paie',
       '<div class="fld"><span>Bulletin PDF</span><div id="bulBox">' + (bd ? '<div class="facok">✓ ' + esc(bd.title) + '</div>' : '<div class="facno">' + (m ? 'Pas encore de PDF pour ce mois' : 'Importe le PDF : le mois et les montants se remplissent tout seuls') + '</div>') + '</div><div class="btns">' + (bd ? '<button type="button" class="btn sm" id="bulView">Voir</button><button type="button" class="btn sm" id="bulDl2">Télécharger</button>' : '') + '<button type="button" class="btn sm pri" id="bulUp">' + (bd ? 'Remplacer le PDF' : 'Importer le PDF') + '</button></div></div>' +
       fld('Mois', '<input type="month" name="mois" required value="' + esc(m) + '">') +
       '<div class="g2">' + n('base', 'Salaire de base') + n('brut', 'Salaire brut') + '</div>' +
-      '<div class="g2">' + n('hs25', 'HS 25 % (heures)', '0.25') + n('hs50', 'HS 50 % (heures)', '0.25') + '</div>' +
+      '<div class="g2">' + n('hs25', 'HS ' + rate1() + ' % (heures)', '0.25') + n('hs50', 'HS ' + rate2() + ' % (heures)', '0.25') + '</div>' +
       n('prime', 'Prime d\'astreinte (€)') +
       '<div class="g2">' + n('autres', 'Autres primes (€)') + fld('Libellé', '<input name="autresLabel" value="' + esc(b.autresLabel || '') + '">') + '</div>' +
       '<div class="g2">' + n('primeVac', 'Prime de vacances (€)') + n('transport', 'Remboursement transport (€)') + '</div>' +
@@ -1835,11 +1947,11 @@
   }
 
   function exportJSON() {
-    const out = { version: 1, exporte: new Date().toISOString(), entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, config: cfg() };
+    const out = { version: 1, exporte: new Date().toISOString(), entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, config: cfg() };
     offerFile('overclock-' + L.todayISO() + '.json', JSON.stringify(out, null, 1), 'application/json');
   }
   function exportCSV() {
-    const { d, maj } = derived(); const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const { d, maj } = derived(); const q = csvCell;
     const lines = [['type', 'date', 'plages', 'duree_retenue_h', 'h25', 'h50', 'mois_paie', 'client', 'collegue', 'statut', 'priorite', 'description'].join(';')];
     for (const e of d.entries.sort((a, b) => a.date < b.date ? -1 : 1)) { const r = maj.res[e.id] || {}; lines.push([e.type, e.date, (e.plages || []).map(p => p.join('-')).join(' / '), (e.duree / 60).toString().replace('.', ','), String(r.h25 || 0).replace('.', ','), String(r.h50 || 0).replace('.', ','), e.paie, e.client, e.collegue, e.statut, e.prio, e.desc].map(q).join(';')); }
     lines.push('');
@@ -1849,13 +1961,14 @@
   }
   async function importJSON(file) {
     if (!file) return;
-    let o; try { o = JSON.parse(await file.text()); } catch (e) { return toast('Fichier JSON illisible', true); }
-    const cols = ['entries', 'conges', 'planning', 'bulletins', 'primes', 'ndf', 'docs'];
+    if (file.size > 50 * 1024 * 1024) return toast('Fichier trop volumineux (50 Mo maximum)', true);
+    let o; try { o = cleanData(JSON.parse(await file.text())); } catch (e) { return toast('Fichier JSON illisible', true); }
+    const cols = COLS;
     const n = cols.reduce((s, c) => s + Object.keys(o[c] || {}).length, 0);
     if (!(await ask('Importer ' + n + ' lignes depuis ce fichier ?', 'Importer'))) return;
     let i = 0;
     for (const c of cols) for (const [id, v] of Object.entries(o[c] || {})) { await write(c, id, v); if (++i % 20 === 0) { setStatus('Import ' + i + '/' + n, ''); await new Promise(r => setTimeout(r, 400)); } }
-    if (o.config) await write('config', 'main', o.config);
+    if (o.cfg) await write('config', 'main', o.cfg);
     setStatus('Synchronisé', 'ok'); toast('Import terminé');
   }
 

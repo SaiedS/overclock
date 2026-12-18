@@ -1,200 +1,252 @@
 # Overclock
 
-**English** · [Français](README.fr.md)
+**Français** · [English](README.en.md)
 
-> Overtime, on-call, leave and expense tracker. Local-first, mobile-first, zero backend.
+> Suivi des heures sup, astreintes, pointage, congés, bulletins de paie et notes de frais. Local-first, pensé pour le téléphone, chiffré quand il se synchronise.
 
-Overclock is a small web app to keep track of your **overtime**, **on-call duty**, **time clock**, **paid leave**, **payslips** and **expense reports**, with the basic French labour rules built in: 25% / 50% overtime premiums, leave counted in working days, on-call allowance, net salary estimate.
+Overclock est une petite application web pour suivre ses **heures supplémentaires**, ses **astreintes**, son **pointage**, ses **congés**, ses **bulletins de paie** et ses **notes de frais**, avec les règles françaises : majorations selon ta **convention collective** (Syntec par défaut), contingent annuel, congés d'ancienneté, prime d'astreinte, estimation du net.
 
-- **No install, no account, no server.** It's one static web page.
-- **Your data stays in your browser**, on your device (localStorage for entries, IndexedDB for files). Nothing is sent anywhere, unless you turn on the optional end-to-end encrypted sync.
-- **Bilingual**: French and English, switch any time with the button in the header.
-- Designed for phones, works on desktop, light and dark themes.
-- Ships with **fictitious demo data** and a **guided tour**: explore the app, then erase everything and let the **setup assistant** walk you through your own data.
+Elle est faite pour être partagée entre collègues : une seule instance peut servir toute une équipe, chacun garde ses propres données, et personne (pas même l'administrateur du serveur) ne peut lire celles des autres.
 
-| Home | Monthly summary | Stats | Expense reports |
+- **Aucune installation, aucun compte** : tout tient dans une page web.
+- **Les données restent dans ton navigateur**, sur ton appareil. Rien n'est envoyé nulle part, sauf si tu actives la synchronisation, **chiffrée de bout en bout**.
+- **Sécurisée** : politique CSP stricte, données contrôlées à chaque chargement, aucune bibliothèque chargée depuis Internet. Voir [SECURITY.md](SECURITY.md).
+- **Bilingue** : français et anglais, bascule à tout moment avec le bouton en haut.
+- Pensée pour le téléphone, utilisable sur ordinateur, thème clair et sombre.
+- Livrée avec des **données de démonstration fictives**, une **visite guidée** et un **assistant de démarrage**.
+
+| Accueil | Récap du mois | Statistiques | Notes de frais |
 |---|---|---|---|
-| ![Home](docs/en/home.png) | ![Summary](docs/en/summary.png) | ![Stats](docs/en/stats.png) | ![Expenses](docs/en/expenses.png) |
+| ![Accueil](docs/fr/home.png) | ![Récap](docs/fr/summary.png) | ![Stats](docs/fr/stats.png) | ![Frais](docs/fr/expenses.png) |
 
-## Getting started
+## Sommaire
+- [Démarrer](#démarrer)
+- [Premier lancement](#premier-lancement)
+- [Fonctionnalités](#fonctionnalités)
+- [Convention collective et règles de calcul](#convention-collective-et-règles-de-calcul)
+- [Synchronisation entre appareils](#synchronisation-entre-appareils)
+- [Sécurité et confidentialité](#sécurité-et-confidentialité)
+- [Sauvegarde](#sauvegarde)
+- [Structure du code](#structure-du-code)
 
-### Online with GitHub Pages
-1. Fork this repository.
-2. *Settings → Pages* → Source: branch `main`, folder `/ (root)`.
-3. Open the address GitHub gives you, then add it to your phone's home screen (Safari: Share → “Add to Home Screen”; Chrome: ⋮ → “Add to Home screen”).
+## Démarrer
 
-### Locally
+### En ligne avec GitHub Pages
+1. Fork ce dépôt.
+2. *Settings → Pages* → source : branche `main`, dossier `/ (root)`.
+3. Ouvre l'adresse donnée par GitHub, puis ajoute la page à l'écran d'accueil de ton téléphone (Safari : Partager → « Sur l'écran d'accueil » ; Chrome : ⋮ → « Ajouter à l'écran d'accueil »).
+
+### En local
 ```bash
 git clone https://github.com/SaiedS/overclock.git
 cd overclock
 python3 -m http.server 8000
-# then open http://localhost:8000
+# puis ouvre http://localhost:8000
 ```
-A small local server is more reliable than opening `index.html` directly (some browsers restrict storage on `file://`).
+Passe par un petit serveur local plutôt que d'ouvrir `index.html` directement : en `file://`, les navigateurs limitent le stockage et la politique de sécurité.
 
-### On your own server (VPS, LXC container, Raspberry Pi…)
-Overclock is a set of static files: any web server can run it 24/7. The server never sees your data: everything stays in each visitor's browser, so several people can use the same instance, each with their own data.
+### Sur ton propre serveur (VPS, conteneur LXC, Raspberry Pi…)
+Overclock n'est qu'un ensemble de fichiers statiques : n'importe quel serveur web peut le faire tourner 24 h/24. Plusieurs personnes peuvent utiliser la même instance, chacune avec ses propres données.
 
-1. **DNS**: create an `A` record (and `AAAA` for IPv6) pointing `overclock.example.com` to your server's public IP. Open ports 80 and 443.
-2. **Get the code**:
+1. **DNS** : crée un enregistrement `A` (et `AAAA` pour l'IPv6) qui fait pointer `overclock.example.com` vers l'IP publique de ton serveur. Ouvre les ports 80 et 443.
+2. **Récupère le code** :
    ```bash
    sudo git clone https://github.com/SaiedS/overclock.git /var/www/overclock
    ```
-3. **Serve it with HTTPS**, using one of the ready-made configs in [`deploy/`](deploy):
-   - **Caddy** (simplest, automatic Let's Encrypt certificate):
+3. **Sers-le en HTTPS**, avec une des configurations prêtes du dossier [`deploy/`](deploy). Elles ajoutent déjà les en-têtes de sécurité et bloquent l'accès à `.git`, `deploy/`, `data/` et `api/config.php`.
+   - **Caddy** (le plus simple, certificat Let's Encrypt automatique) :
      ```bash
-     sudo apt install caddy            # Debian 12+, Ubuntu 24.04+; otherwise see caddyserver.com/docs/install
+     sudo apt install caddy            # Debian 12+, Ubuntu 24.04+ ; sinon voir caddyserver.com/docs/install
      sudo cp /var/www/overclock/deploy/Caddyfile /etc/caddy/Caddyfile
-     sudo nano /etc/caddy/Caddyfile    # replace overclock.example.com with your domain
+     sudo nano /etc/caddy/Caddyfile    # remplace overclock.example.com par ton domaine
      sudo systemctl reload caddy
      ```
-   - **nginx + Certbot**:
+   - **nginx + Certbot** :
      ```bash
      sudo apt install nginx certbot python3-certbot-nginx
      sudo cp /var/www/overclock/deploy/nginx.conf /etc/nginx/sites-available/overclock
-     sudo nano /etc/nginx/sites-available/overclock   # set server_name
+     sudo nano /etc/nginx/sites-available/overclock   # renseigne server_name
      sudo ln -s /etc/nginx/sites-available/overclock /etc/nginx/sites-enabled/
      sudo nginx -t && sudo systemctl reload nginx
      sudo certbot --nginx -d overclock.example.com
      ```
-   - **Docker**: `docker compose -f deploy/compose.yaml up -d --build` serves the app on port 8080; put your usual HTTPS reverse proxy (Caddy, Traefik, nginx…) in front of it.
-4. **Updates**: `/var/www/overclock/deploy/update.sh` pulls the latest version (`git pull`). To update automatically every night: `echo "0 4 * * * root /var/www/overclock/deploy/update.sh" | sudo tee /etc/cron.d/overclock`.
-5. **Private instance (optional)**: uncomment the `basic_auth` block in the Caddyfile (generate the hash with `caddy hash-password`) or use `auth_basic` in nginx.
+   - **Docker** : `docker compose -f deploy/compose.yaml up -d --build` sert l'appli sur `127.0.0.1:8080` (nginx sans root, système de fichiers en lecture seule) ; place devant ton proxy HTTPS habituel (Caddy, Traefik, nginx…).
+4. **Mises à jour** : `/var/www/overclock/deploy/update.sh` récupère la dernière version (`git pull`). Pour mettre à jour automatiquement chaque nuit : `echo "0 4 * * * root /var/www/overclock/deploy/update.sh" | sudo tee /etc/cron.d/overclock`.
+5. **Instance privée (optionnel)** : décommente le bloc `basic_auth` du Caddyfile (hash avec `caddy hash-password`) ou utilise `auth_basic` dans nginx.
 
-HTTPS matters: without it, phones may refuse to install the page on the home screen, and copying to the clipboard can be blocked.
+Le HTTPS est indispensable : sans lui, les téléphones refusent d'installer la page sur l'écran d'accueil, et la synchronisation est refusée par l'appli.
 
-### With a hosting provider (reachable from anywhere)
-Pick where your data lives:
-- **On your phone / browser** (default): any static host works and costs nothing.
-- **On the service**, synced across your devices: the host also runs the small sync module included in this repository. Data is **encrypted in your browser** with your sync key before it is sent, so the host only stores an unreadable blob. Attached files (PDFs, photos) stay on the device where you added them.
+### Avec un hébergeur (accessible partout)
+Choisis où vivent tes données :
+- **Sur ton téléphone / navigateur** (par défaut) : n'importe quel hébergeur statique convient, gratuitement.
+- **Sur le service**, synchronisées entre tes appareils : l'hébergeur fait aussi tourner le petit module de synchro fourni. Les données sont **chiffrées dans ton navigateur** avant l'envoi : l'hébergeur ne stocke qu'un bloc illisible.
 
-| Service | Cost | Your data | Sync module |
+| Service | Prix | Tes données | Module de synchro |
 |---|---|---|---|
-| GitHub Pages | free | on the device | no |
-| Netlify, Vercel | free tier | on the device | no |
-| **Cloudflare Pages** | free tier | on the device **or** synced (Cloudflare KV) | `functions/api/sync.js` |
-| Shared web hosting with PHP: **OVHcloud**, **Gandi**, **o2switch**, **Infomaniak**, Hostinger… | paid | on the device **or** synced (files on the host) | `api/sync.php` |
-| Your own VPS (OVHcloud, Scaleway, Hetzner…) | paid | on the device **or** synced | `api/sync.php` with PHP-FPM |
+| GitHub Pages | gratuit | sur l'appareil | non |
+| Netlify, Vercel | offre gratuite | sur l'appareil | non |
+| **Cloudflare Pages** | offre gratuite | sur l'appareil **ou** synchronisées (Cloudflare KV) | `functions/api/sync.js` |
+| Hébergement web mutualisé avec PHP : **OVHcloud**, **Gandi**, **o2switch**, **Infomaniak**, Hostinger… | payant | sur l'appareil **ou** synchronisées (fichiers chez l'hébergeur) | `api/sync.php` |
+| Ton propre VPS (OVHcloud, Scaleway, Hetzner…) | payant | sur l'appareil **ou** synchronisées | `api/sync.php` avec PHP-FPM |
 
-#### Cloudflare Pages (free, with sync)
-1. Fork this repository on GitHub.
-2. In the Cloudflare dashboard, create a **Pages** project and connect it to your fork with Git. Build command: *empty*. Output directory: `/`. The `functions/` folder is picked up automatically.
-3. Create a **KV namespace** (Storage → KV), then in the project settings add a **KV binding** named `OVERCLOCK` pointing to it.
-4. In the project's variables, add a **secret** `SYNC_TOKENS` holding your sync key (at least 12 characters, e.g. `openssl rand -hex 24`). Several people can share the instance: separate their keys with commas, each key gets its own storage.
-5. Redeploy, then add your **custom domain** in the project (if your domain uses Cloudflare DNS, the record is created for you; otherwise add the CNAME shown).
-6. In the app, on each device: **Settings → Sync across devices**, address `api/sync`, your key → **Turn on sync**.
+La mise en place de la synchro pour chaque service est décrite plus bas, dans [Synchronisation entre appareils](#synchronisation-entre-appareils).
 
-#### Shared PHP hosting (OVHcloud, Gandi, o2switch, Infomaniak…)
-1. Order a web hosting plan with PHP and attach your domain to it (if the domain is with the same provider, this is usually automatic; otherwise point an `A` record to the IP the provider gives you). Turn on the free Let's Encrypt **SSL certificate** in the provider's control panel.
-2. Upload the repository content to the public folder (often `www/`) with FTP/SFTP (e.g. FileZilla), or `git clone` it over SSH if your plan has SSH: `index.html`, `src/`, `api/`, `data/`.
-3. Copy `api/config.example.php` to `api/config.php` and put your key(s) in it. If you can, set `data_dir` to a folder **outside** `www/`; otherwise the provided `data/.htaccess` blocks direct access on Apache hosts.
-4. In the app: **Settings → Sync across devices**, address `api/sync.php`, your key → **Turn on sync**.
+## Premier lancement
 
-#### Your own VPS
-Follow “On your own server” above, install `php-fpm`, uncomment the PHP line in `deploy/Caddyfile` (or the PHP block in `deploy/nginx.conf`) and create `api/config.php` as above. The Docker image serves the static app only (no sync).
+1. **Visite guidée.** Au premier lancement, un court tutoriel s'ouvre par-dessus les données de démo (salariée fictive « Camille Martin »). Parcours-le, ou coche **« Ne plus afficher au démarrage »**. Tu peux le rouvrir dans **Réglages → Aide**.
+2. **Efface la démo.** Sur le dernier écran du tutoriel (ou **Réglages → Données → Tout effacer**).
+3. **Assistant de démarrage** (environ cinq minutes, reprenable plus tard) :
+   - **Toi et ton contrat** : nom, entreprise, date d'entrée, **convention collective** et statut (ETAM ou cadre), durée de la journée.
+   - **Rémunération** : salaire brut annuel, remboursement transport (Navigo…), part salariale de la mutuelle, taux de cotisations et de prélèvement à la source.
+   - **Primes de l'année** : prime de vacances (obligatoire en Syntec), 13e mois, mois de versement.
+   - **Astreinte** : prime par jour, coefficient week-end / férié, ton nom dans le planning.
+   - **Bulletins de paie** : import des PDF (mois et montants lus automatiquement quand le format est reconnu) ou saisie à la main.
+   - **Interventions d'astreinte** : collage direct depuis un tableur, avec les **heures réellement comptées**.
+4. **Rappels** : dans **Réglages → Pointage et rappels**, règle tes horaires, active ou coupe chaque rappel, puis télécharge le fichier agenda.
 
-**Keep your sync key safe**: it also encrypts your data. If you lose it, the copy on the server can't be read anymore (the data on your devices is unaffected).
+| Visite guidée | Assistant : contrat et convention | Assistant : bulletins |
+|---|---|---|
+| ![Tutoriel](docs/fr/tutorial.png) | ![Contrat](docs/fr/wizard-contract.png) | ![Bulletins](docs/fr/wizard-payslips.png) |
 
-### First launch: tutorial for new users
-1. **Guided tour.** On first launch a short tutorial opens on top of the demo data (fictitious employee “Camille Martin”). Go through it, or tick **“Don't show at startup”** to hide it for good. You can open it again any time in **Settings → Help**.
-2. **Erase the demo.** On the last tutorial screen (or **Settings → Data → Erase everything**), clear the demo data.
-3. **Setup assistant.** It starts on its own after erasing and takes about five minutes. You can leave it and resume later from **Settings → Help**. It goes through:
-   - **You and your contract**: name, company, start date, collective agreement (Syntec or other), working day length.
-   - **Pay**: annual gross salary, transport reimbursement (e.g. Navigo), health insurance employee share, contribution rate, tax withholding rate.
-   - **Yearly bonuses**: holiday bonus (*prime de vacances*, mandatory under the Syntec agreement), 13th month or year-end bonus, and the month they are paid.
-   - **On-call**: daily allowance, weekend / holiday multiplier, your name in the on-call schedule.
-   - **Payslips**: import your recent payslips as PDFs (the month and amounts are read when the format is recognised) or enter the key figures by hand: gross, overtime, on-call allowance, bonuses, transport, net paid, tax, leave balance.
-   - **On-call interventions**: paste your past interventions straight from a spreadsheet (date, start, end, actual time, **counted hours**, client, description…).
-4. **Reminders.** In **Settings → Time clock and reminders**, set your usual hours, turn each reminder on or off, then download the calendar file (see below).
+## Fonctionnalités
 
-You can reload the demo at any time from **Settings → Data**.
+### Pointage et solde d'heures
+- Arrivée, pause, pause WC, reprise et départ en un geste, avec un compteur en direct sur l'accueil.
+- Chaque jour pointé compte **travaillé − attendu** (7 h par défaut, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les congés).
+- Le **solde global** se lit ainsi : *jours en plus* − *jours en moins*. Dans l'exemple ci-dessous : +2 h 47 de journées longues, −25 min de journées courtes, soit **+2 h 22**. Les deux dépassements à traiter (+2 h et +33 min = +2 h 33) sont **déjà inclus** dans ce solde tant que tu n'as pas choisi ; les dépassements de moins de 15 min et les retards comptent directement.
+- Pour chaque journée qui dépasse, tu choisis : **heure sup** (payée, elle sort du solde), **temps de travail** (reste dans le solde et rattrape les jours plus courts) ou **ignorer** (non compté).
+- Résumé **par jour, par semaine et par mois** dans Récap → Temps de travail.
 
-## Features
+| Temps de travail | Choix pour une journée | Heure sup : accord de l'employeur |
+|---|---|---|
+| ![Temps de travail](docs/fr/working-time.png) | ![Choix](docs/fr/day-choice.png) | ![Autorisation](docs/fr/overtime-authorization.png) |
 
-**Time clock**
-- One-tap clock in, break, restroom break, back to work and clock out, with a live timer on Home.
-- Daily history with worked time, breaks and restroom time; every event can be corrected.
-- **Hours balance**: each clocked day counts worked − expected (7 h by default, half on a half day of leave, nothing on weekends and holidays). A short day puts you in the negative, a longer day makes it up.
-- When a day runs longer, you choose what the extra time becomes: **overtime** (paid, leaves the balance, so a shortfall still has to be made up), **working time** (stays in the balance and makes up for shorter days) or **ignore** (not counted).
-- **Overtime needs your employer's approval.** In France, overtime is only owed if your employer requested or authorised it beforehand, even implicitly. When you turn extra time into overtime, the app asks whether it was authorised; if not, it warns you, suggests counting it as working time instead, and marks it “not authorised” if you record it anyway.
-- **Summary by day, week and month** in Summary → Working time, with the overall balance and the days still to settle.
+> **Une heure sup demande l'accord de l'employeur.** Elle n'est due que si ton employeur l'a demandée ou autorisée, même implicitement. Quand tu transformes un dépassement en heure sup, l'appli te le demande ; sinon, elle te prévient, te propose plutôt de la compter en temps de travail, et la marque « non autorisée » si tu la notes quand même.
 
-![Working time](docs/en/working-time.png)
+### Rappels
+- Rappels dans l'appli : pointer l'arrivée / le départ, astreinte du jour, bulletin à importer (vers le 5e jour ouvré), notes de frais et congés 5 jours avant la fin du mois, heures sup ou intervention le soir.
+- **Fichier agenda (.ics)** avec alarmes natives : les rappels sonnent sur ton téléphone même appli fermée. Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock ». Après un changement de réglage, supprime ce calendrier et réimporte le fichier.
 
-**Reminders**
-- In-app reminders at the top of Home: clock in / out, on-call today, payslip to import (around the 5th working day), expenses and leave 5 days before month end, overtime or intervention in the evening.
-- **Calendar file (.ics)** with native alarms, so reminders ring on your phone even when the app is closed. Each reminder type can be turned off, and your hours are configurable.
+<img src="docs/fr/settings-reminders.png" alt="Réglages des rappels" width="300">
 
-**Overtime and on-call**
-- Paste on-call interventions from a spreadsheet (with or without a header row).
-- Entries by time slots (several per day), editable counted duration.
-- On-call interventions: status, priority, client, contact, colleague, actual time; a started hour counts as a full hour (configurable).
-- Premiums computed **per calendar week** (Monday → Sunday): the first 8 hours beyond 35 h at 25%, the following ones at 50% (threshold configurable).
-- Payroll month editable per entry (work done on the 31st can go on next month's summary).
-- Monthly summary with a **ready-to-copy email**, **Excel / CSV / JSON** export.
+### Heures supplémentaires et astreintes
+- Saisie par plages horaires, durée retenue modifiable, collage des interventions depuis un tableur.
+- Astreintes : statut, priorité, client, contact, collègue, temps effectif ; l'heure entamée est comptée (modifiable).
+- Majorations calculées **par semaine civile** (lundi → dimanche) avec les taux de ta convention ; **compteur du contingent annuel** avec alerte à 80 % et au dépassement.
+- Mois de paie modifiable pour chaque ligne. Récap mensuel avec **mail prêt à copier**, export **Excel / CSV / JSON**.
 
-**On-call allowance**
-- On-call schedule (you and your colleagues), monthly calendar.
-- Daily allowance with a weekend / public-holiday multiplier (French public holidays computed automatically).
+### Prime d'astreinte
+- Planning des semaines d'astreinte (toi et tes collègues), calendrier du mois.
+- Prime par jour, coefficient week-end / jour férié (jours fériés français calculés automatiquement).
 
-**Leave**
-- Full day or half day (morning / afternoon), periods.
-- Counted in working days (*jours ouvrables*): a Friday counts as 2 days (Friday + Saturday), configurable; public holidays are not deducted.
-- 2.5 days earned per month, reference period June → May, last year / this year balances.
-- **Absence request as a PDF**, signed with your finger in the app; then attach the scan signed by your manager.
+### Congés
+- Journée entière ou demi-journée, périodes, décompte en jours ouvrables (vendredi = 2 jours, réglable), jours fériés non décomptés.
+- Acquisition 2,5 j/mois, périodes juin → mai, solde N-1 / N, **congés d'ancienneté** ajoutés selon la convention.
+- **Demande d'absence en PDF**, signée au doigt ; tu peux ensuite joindre le scan signé par ton responsable.
 
-**Salary**
-- Gross salary history (each salary applies from its date).
-- Estimated gross and net for the month (contributions, overtime contribution relief, transport reimbursement, income tax withholding), one-off bonuses.
-- Enter your payslips to compare **calculated vs paid**, including transport reimbursement, health insurance and holiday bonus.
-- **Import payslips as PDFs**: the month and amounts are read automatically when the layout is recognised (tested on a common French payroll layout; other layouts may need manual entry). Payslips are kept in Docs, ready to view or download.
+### Salaire et bulletins
+- Historique des salaires bruts, estimation du brut et du net du mois (cotisations, réduction sur les heures sup, transport, mutuelle, prélèvement à la source).
+- **Import des bulletins PDF** (lu dans le navigateur, rien n'est envoyé) et comparaison **calculé vs payé**. Les bulletins sont rangés dans Docs.
 
-**Expense reports**
-- Expenses per month and per category, with receipts attached (PDF or photo) or “paper receipt” ticked.
-- **Printable PDF**: the report followed by all receipts; Excel file.
-- Monthly reminder for a recurring subscription.
+### Notes de frais et documents
+- Dépenses par mois et par catégorie, factures jointes (PDF ou photo) ou « facture papier ».
+- **PDF à imprimer** (note + factures à la suite) et fichier Excel. Rappel pour un abonnement récurrent.
+- Tous les documents au même endroit, avec recherche et visionneuse intégrée.
 
-**Documents**
-- All receipts, expense reports and leave requests in one place, with search and a built-in viewer.
+## Convention collective et règles de calcul
 
-## Calculation rules (adapt them)
+Par défaut, Overclock applique la **convention Syntec (IDCC 1486)**. Tu peux en changer dans **Réglages → Convention collective** ou dans l'assistant : les calculs suivent aussitôt.
 
-The defaults follow the French Labour Code (*Code du travail*) in simple cases. Your collective agreement or company agreement may say otherwise (premium rates, on-call compensation, Sunday work, leave counting…). Check and adjust the settings.
+| Convention | Majorations | Contingent annuel | Congés d'ancienneté |
+|---|---|---|---|
+| **Syntec (IDCC 1486)** | 25 % les 8 premières heures au-delà de 35 h, 50 % ensuite | 130 h (ETAM), 220 h (ingénieurs et cadres) | +1 j après 5 ans, +2 après 10, +3 après 15, +4 après 20 ; prime de vacances obligatoire |
+| **Code du travail** (sans convention) | 25 % / 50 % | 220 h | aucun |
+| **Métallurgie (IDCC 3248)** | 25 % / 50 % | 220 h | +1 j après 2 ans, +2 j après 2 ans si 45 ans ou plus, +3 j après 20 ans si plus de 55 ans |
+| **Autre convention ou accord d'entreprise** | réglables | réglable | — |
 
-The net salary estimate is **indicative only**: it does not replace your payslip. This app is not legal or payroll advice.
+Un **accord d'entreprise** peut fixer d'autres taux (jamais moins de 10 %) ou un autre contingent : ouvre « Accord d'entreprise : modifier les règles » et remplis seulement ce qui change. Laisse vide pour garder la règle de la convention ; changer de convention remet ces réglages à zéro.
 
-## Backup
+<img src="docs/fr/settings-agreement.png" alt="Réglages de la convention collective" width="300">
 
-Data is tied to the browser: if you clear its data or switch devices, it doesn't follow.
-Use **Settings → Backup → Export (JSON)** regularly; importing restores your entries.
-Attached files (receipts, scans) stay in the browser and are not included in the JSON export.
+Ces règles sont **simplifiées** : elles couvrent les cas courants, pas toutes les dispositions des conventions (forfaits jours, modalités 2 et 3 Syntec, annualisation…). L'estimation du net est **indicative** et ne remplace pas ton bulletin. Cette appli n'est pas un conseil juridique ou social. Pour ajouter une convention, complète `CONVENTIONS` dans `src/logic.js`.
 
-## Project structure
+## Synchronisation entre appareils
+
+Facultative. Sans elle, tout reste sur l'appareil.
+
+**Comment ça marche.** Sur chaque appareil, tu saisis la même **clé secrète** (ou tu la génères avec le bouton). L'appli en tire deux choses :
+- une **clé de chiffrement** (PBKDF2, 600 000 itérations) qui chiffre tes données en AES-256-GCM **avant** l'envoi ;
+- un **identifiant serveur** (empreinte SHA-256), seul élément que connaît le serveur. C'est lui qu'on ajoute dans la configuration.
+
+L'administrateur du serveur ne voit donc jamais ta clé secrète et ne peut pas lire tes données. Pour une équipe : chaque collègue génère sa clé, et envoie seulement son identifiant serveur à la personne qui gère l'instance.
+
+<img src="docs/fr/settings-sync.png" alt="Réglages de la synchronisation" width="300">
+
+#### Cloudflare Pages (gratuit)
+1. Fork ce dépôt sur GitHub.
+2. Dans Cloudflare, crée un projet **Pages** relié à ton fork. Commande de build : *vide*. Dossier de sortie : `/`. Le dossier `functions/` et le fichier `_headers` (en-têtes de sécurité) sont pris en compte tout seuls.
+3. Crée un **espace de noms KV** (Storage → KV) et ajoute dans le projet une **liaison KV** nommée `OVERCLOCK`.
+4. Ajoute un **secret** `SYNC_TOKENS` : les identifiants serveur de chaque personne, séparés par des virgules.
+5. Conseillé : une règle **WAF → Rate limiting** sur `/api/sync` (par exemple 30 requêtes par minute et par IP).
+6. Redéploie, ajoute ton **domaine personnalisé**, puis dans l'appli : **Réglages → Synchronisation**, adresse `api/sync`, ta clé → **Activer**.
+
+#### Hébergement mutualisé PHP (OVHcloud, Gandi, o2switch, Infomaniak…)
+1. Prends une offre avec PHP 8, rattache ton domaine et active le **certificat SSL** gratuit.
+2. Envoie `index.html`, `.htaccess`, `src/`, `api/` et `data/` dans le dossier public (souvent `www/`) par SFTP ou `git clone`.
+3. Copie `api/config.example.php` en `api/config.php` et ajoute les identifiants serveur. Si possible, indique dans `data_dir` un dossier **en dehors** de `www/` (sinon `data/.htaccess` bloque l'accès direct).
+4. Dans l'appli : adresse `api/sync.php`, ta clé → **Activer**.
+
+Le serveur PHP bloque une IP pendant 15 minutes après 10 essais refusés.
+
+#### Ton propre VPS
+Suis « Sur ton propre serveur », installe `php-fpm`, décommente la ligne PHP de `deploy/Caddyfile` (ou le bloc PHP de `deploy/nginx.conf`) et crée `api/config.php` comme ci-dessus. L'image Docker ne sert que l'appli statique.
+
+**Garde ta clé secrète** : sans elle, la copie du serveur est illisible (les données sur tes appareils ne sont pas touchées). Les fichiers joints (PDF, photos) restent sur l'appareil où tu les as ajoutés.
+
+## Sécurité et confidentialité
+
+Overclock a été audité selon l'**OWASP Top 10** ; le détail est dans [SECURITY.md](SECURITY.md). En bref :
+
+- **Injection et XSS** : tout texte affiché est échappé, y compris dans les attributs HTML ; une politique **CSP stricte** interdit tout script en ligne, `eval` et ressource externe. Test effectué : 542 champs remplis d'une charge XSS, tous les écrans ouverts, aucune exécution.
+- **Données contrôlées** à chaque chargement, import, synchro et saisie : clés dangereuses (`__proto__`…) supprimées, dates, mois, heures, identifiants et tailles vérifiés, enregistrements incohérents ignorés.
+- **Export CSV** protégé contre l'injection de formules dans Excel.
+- **Aucune dépendance externe au chargement** : pdf.js, pdf-lib et ExcelJS sont livrés dans `src/vendor/`. pdf.js tourne sans `eval` (protection contre la CVE-2024-4367).
+- **Synchro chiffrée de bout en bout**, HTTPS obligatoire, identifiant séparé de la clé, comparaison en temps constant, limitation des essais, taille et format des envois vérifiés.
+- **En-têtes de sécurité** prêts pour Caddy, nginx, Apache (`.htaccess`) et Cloudflare (`_headers`). Image Docker sans root.
+
+Pour signaler une faille : **Security → Report a vulnerability** sur GitHub (pas de ticket public).
+
+## Sauvegarde
+
+Les données sont liées au navigateur : si tu vides ses données ou changes d'appareil sans synchro, elles ne suivent pas.
+**Réglages → Sauvegarde → Exporter (JSON)** régulièrement : l'import restaure les saisies. Les fichiers joints ne sont pas inclus dans l'export JSON. Range ces exports comme tes bulletins de paie : ils contiennent ton salaire.
+
+## Structure du code
 
 ```
-index.html        single page
-src/styles.css    styles (automatic light / dark theme)
-src/i18n.js       French / English translations
-src/logic.js      calculations: premiums, public holidays, leave, allowance, net
-src/demo.js       fictitious demo data
-src/app.js        UI, local storage, PDFs, exports
-docs/             screenshots (en/, fr/)
-deploy/           Caddy, nginx, Docker configs and update script
-api/sync.php      sync endpoint for PHP hosting
-functions/api/    sync endpoint for Cloudflare Pages
+index.html         page unique (avec sa politique de sécurité)
+src/styles.css     styles (thème clair / sombre automatique)
+src/i18n.js        traductions français / anglais
+src/logic.js       calculs : conventions, majorations, jours fériés, congés, prime, net
+src/demo.js        données de démonstration fictives
+src/app.js         interface, stockage local, contrôle des données, PDF, exports, synchro
+src/boot.js        bouton de langue
+src/vendor/        pdf.js, pdf-lib, ExcelJS (et leurs licences)
+docs/              captures d'écran (fr/, en/)
+deploy/            Caddy, nginx, Docker, script de mise à jour
+api/               synchro pour hébergement PHP
+functions/api/     synchro pour Cloudflare Pages
+_headers           en-têtes de sécurité (Cloudflare Pages, Netlify)
+.htaccess          en-têtes et règles pour Apache
+SECURITY.md        modèle de sécurité et signalement des failles
 ```
 
-Libraries loaded on demand from cdnjs: [pdf-lib](https://pdf-lib.js.org) (PDF generation), [PDF.js](https://mozilla.github.io/pdf.js/) (viewer), [ExcelJS](https://github.com/exceljs/exceljs) (Excel exports). You need a connection to generate a PDF or an Excel file.
+### Lecture des bulletins PDF
+Le lecteur cherche des libellés comme *Période*, *Salaire de base*, *Heures supplémentaires 25 % / 50 %*, *Prime d'astreinte*, *Salaire brut*, *Net à payer avant impôt*, *Impôt sur le revenu prélevé à la source*, *Net payé*, *Solde* (congés). Si ton logiciel de paie utilise d'autres libellés, adapte `parseBulletin` dans `src/app.js` ; les contributions sont bienvenues.
 
-### Reminders and notifications
-A web page can't wake your phone when it's closed, so Overclock relies on your calendar: **Settings → Time clock and reminders → Download my reminders**. Open the file on your phone and add it to a dedicated “Overclock” calendar. When you change a setting, delete that calendar and import the new file. Reminders also show inside the app.
+### Traductions
+Le français est la langue source. `src/i18n.js` contient les textes anglais : correspondances exactes (`EN`), puis motifs pour les phrases avec des nombres ou des dates (`RX`, `FRAG`). Pour ajouter une langue, copie le bloc `EN`, traduis les valeurs et déclare-la dans `DICTS`.
 
-### Payslip PDF reading
-PDFs are read in the browser with PDF.js; nothing is uploaded. The reader looks for labels such as *Période*, *Salaire de base*, *Heures supplémentaires 25 % / 50 %*, *Prime d'astreinte*, *Salaire brut*, *Net à payer avant impôt*, *Impôt sur le revenu prélevé à la source*, *Net payé*, *Solde* (leave). If your payroll software uses other labels, adapt `parseBulletin` in `src/app.js`, pull requests welcome.
+## Licence
 
-### Translations
-French is the source language of the interface. `src/i18n.js` holds the English strings: exact matches (`EN`), then patterns for sentences built with numbers or dates (`RX`, `FRAG`). To add a language, copy the `EN` block, translate the values and register it in `DICTS`. Pull requests welcome.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
+MIT, voir [LICENSE](LICENSE). Bibliothèques incluses : pdf.js (Apache-2.0), pdf-lib (MIT), ExcelJS (MIT).

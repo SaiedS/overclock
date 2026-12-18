@@ -1,10 +1,15 @@
 # docker compose -f deploy/compose.yaml up -d --build
-# L'appli écoute sur le port 8080 ; place un proxy HTTPS (Caddy, Traefik, nginx…) devant.
+# L'appli écoute sur le port 8080 (uniquement en local) ; place un proxy HTTPS (Caddy, Traefik, nginx…) devant.
 services:
   overclock:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped

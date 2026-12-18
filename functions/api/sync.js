@@ -1,31 +1,43 @@
 // Overclock — synchronisation pour Cloudflare Pages (Pages Functions + Workers KV)
 // Réglages du projet Pages :
 //   - liaison KV nommée OVERCLOCK (Settings → Bindings → KV namespace)
-//   - variable secrète SYNC_TOKENS : une ou plusieurs clés séparées par des virgules (une par personne)
-// Le serveur ne reçoit que des données déjà chiffrées par l'appli.
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-async function slot(token) {
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
-  return 'state:' + [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+//   - variable secrète SYNC_TOKENS : l'« identifiant serveur » de chaque personne, séparés par des virgules.
+//     Il est affiché dans l'appli (Réglages → Synchronisation). Ce n'est pas la clé secrète.
+// Le serveur ne reçoit que des données chiffrées, jamais la clé qui permet de les lire.
+// Conseil : ajoute une règle de limitation de débit (WAF → Rate limiting rules) sur /api/sync.
+const MAX_BYTES = 20 * 1024 * 1024;
+const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" };
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: HEADERS });
+const ID_RX = /^[a-f0-9]{64}$/;
+async function digest(s) { return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
+// Comparaison en temps constant (sur les empreintes, de longueur fixe)
+function same(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
+async function allowed(env, id) {
+  if (!ID_RX.test(id)) return false;
+  const h = await digest(id); let ok = false;
+  for (const t of String(env.SYNC_TOKENS || '').split(',').map(s => s.trim().toLowerCase()).filter(s => ID_RX.test(s))) if (same(h, await digest(t))) ok = true;
+  return ok;
 }
-function allowed(env, token) {
-  if (!token || token.length < 12) return false;
-  return String(env.SYNC_TOKENS || '').split(',').map(s => s.trim()).filter(Boolean).some(t => t.length === token.length && t === token);
+async function slot(id) { return 'state:' + [...(await digest(id)).slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+function validBox(d) {
+  return d && typeof d === 'object' && d.v === 2 && typeof d.iv === 'string' && /^[A-Za-z0-9+/]{16}$/.test(d.iv)
+    && typeof d.ct === 'string' && d.ct.length >= 24 && /^[A-Za-z0-9+/]+={0,2}$/.test(d.ct);
 }
 export async function onRequest({ request, env }) {
   if (!env.OVERCLOCK) return json({ error: 'kv_missing' }, 500);
-  const token = request.headers.get('X-Overclock-Token') || '';
-  if (!allowed(env, token)) return json({ error: 'unauthorized' }, 401);
-  const key = await slot(token);
+  if (request.method !== 'GET' && request.method !== 'PUT') return json({ error: 'method_not_allowed' }, 405);
+  const id = (request.headers.get('X-Overclock-Token') || '').toLowerCase();
+  if (!(await allowed(env, id))) return json({ error: 'unauthorized' }, 401);
+  const key = await slot(id);
   const cur = (await env.OVERCLOCK.get(key, 'json')) || { rev: 0, data: null };
   if (request.method === 'GET') return json(cur);
-  if (request.method === 'PUT') {
-    let body; try { body = await request.json(); } catch (e) { return json({ error: 'bad_json' }, 400); }
-    if (!body || typeof body.base !== 'number' || !body.data || !body.data.ct) return json({ error: 'bad_request' }, 400);
-    if (body.base !== cur.rev) return json({ error: 'conflict', rev: cur.rev }, 409);
-    const next = { rev: cur.rev + 1, at: Date.now(), data: body.data };
-    await env.OVERCLOCK.put(key, JSON.stringify(next));
-    return json({ rev: next.rev });
-  }
-  return json({ error: 'method_not_allowed' }, 405);
+  if (+(request.headers.get('Content-Length') || 0) > MAX_BYTES) return json({ error: 'too_large' }, 413);
+  const text = await request.text();
+  if (text.length > MAX_BYTES) return json({ error: 'too_large' }, 413);
+  let body; try { body = JSON.parse(text); } catch (e) { return json({ error: 'bad_json' }, 400); }
+  if (!body || !Number.isInteger(body.base) || !validBox(body.data)) return json({ error: 'bad_request' }, 400);
+  if (body.base !== cur.rev) return json({ error: 'conflict', rev: cur.rev }, 409);
+  const next = { rev: cur.rev + 1, at: Date.now(), data: { v: 2, iv: body.data.iv, ct: body.data.ct } };
+  await env.OVERCLOCK.put(key, JSON.stringify(next));
+  return json({ rev: next.rev });
 }

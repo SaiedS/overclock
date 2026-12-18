@@ -8,14 +8,18 @@ overclock.example.com {
 	file_server
 
 	# Ne servir que l'appli (pas le dossier .git ni les fichiers de déploiement)
-	@hidden path /.git* /deploy/* /docs/* /data/* /api/config*
+	@hidden path /.git* /deploy/* /docs/* /data/* /api/config* /functions/* /README* /LICENSE /SECURITY.md
 	respond @hidden 404
 
 	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Cross-Origin-Opener-Policy same-origin
 		Referrer-Policy no-referrer
+		-Server
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		Strict-Transport-Security "max-age=31536000"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	}
 	@static path /src/*
 	header @static Cache-Control "public, max-age=3600"
