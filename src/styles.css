@@ -138,3 +138,5 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 body.locked header.top,body.locked nav,body.locked main,body.locked dialog{visibility:hidden}
 #lock{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
 #lock[hidden]{display:none}#lock .lk{text-align:center;max-width:320px}#lock .lkl{font-size:28px;font-weight:700;margin-bottom:8px}#lock p{margin:8px 0}
+.found{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:6px;font-size:14px}.found .ok{color:inherit}.found .ko{opacity:.7}
+.found li span:first-child{display:inline-block;width:1.2em}.found b{margin-left:4px}.found i{opacity:.8}

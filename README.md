@@ -181,18 +181,19 @@ Dans un fork, la compilation Android est désactivée par défaut : crée la var
 
 1. **Visite guidée.** Au premier lancement, un court tutoriel s'ouvre par-dessus les données de démo (salariée fictive « Camille Martin »). Parcours-le, ou coche **« Ne plus afficher au démarrage »**. Tu peux le rouvrir dans **Réglages → Aide**.
 2. **Efface la démo.** Sur le dernier écran du tutoriel (ou **Réglages → Données → Tout effacer**).
-3. **Assistant de démarrage** (environ cinq minutes, reprenable plus tard) :
+3. **Démarrage rapide** : importe ton **dernier bulletin de salaire en PDF**. L'appli y lit ton nom, ton entreprise, ta date d'entrée, ta convention collective, ton statut, ton salaire de base, tes heures mensuelles, ta mutuelle, ton remboursement transport, ton taux de cotisations et ton taux de prélèvement à la source, et préremplit tout. Le bulletin est lu dans le navigateur (rien n'est envoyé) ; numéro de sécurité sociale et IBAN ne sont pas repris. Si ton bulletin n'est pas reconnu, « Je préfère tout saisir ».
+4. **Assistant de démarrage** (environ cinq minutes, reprenable plus tard), prérempli si tu as importé ton bulletin : tu vérifies et tu complètes.
    - **Toi et ton contrat** : nom, entreprise, date d'entrée, **convention collective** et statut (ETAM ou cadre), durée de la journée.
    - **Rémunération** : salaire brut annuel, remboursement transport (Navigo…), part salariale de la mutuelle, taux de cotisations et de prélèvement à la source.
    - **Primes de l'année** : prime de vacances (obligatoire en Syntec), 13e mois, mois de versement.
    - **Astreinte** : prime par jour, coefficient week-end / férié, ton nom dans le planning.
    - **Bulletins de paie** : import des PDF (mois et montants lus automatiquement quand le format est reconnu) ou saisie à la main.
    - **Interventions d'astreinte** : collage direct depuis un tableur, avec les **heures réellement comptées**.
-4. **Rappels** : dans **Réglages → Pointage et rappels**, règle tes horaires, active ou coupe chaque rappel, puis télécharge le fichier agenda.
+5. **Rappels** : dans **Réglages → Pointage et rappels**, règle tes horaires, active ou coupe chaque rappel, puis télécharge le fichier agenda.
 
-| Visite guidée | Assistant : contrat et convention | Assistant : bulletins |
-|---|---|---|
-| ![Tutoriel](docs/fr/tutorial.png) | ![Contrat](docs/fr/wizard-contract.png) | ![Bulletins](docs/fr/wizard-payslips.png) |
+| Visite guidée | Démarrage rapide | Assistant : contrat et convention | Assistant : bulletins |
+|---|---|---|---|
+| ![Tutoriel](docs/fr/tutorial.png) | ![Démarrage rapide](docs/fr/quick-start.png) | ![Contrat](docs/fr/wizard-contract.png) | ![Bulletins](docs/fr/wizard-payslips.png) |
 
 ## Fonctionnalités
 

@@ -181,18 +181,19 @@ In a fork, the Android build is off by default: create the repository variable `
 
 1. **Guided tour.** On first launch, a short tutorial opens over the demo data (fictional employee "Camille Martin"). Go through it or tick **"Don't show at startup"**. Reopen it from **Settings → Help**.
 2. **Clear the demo** on the last tutorial screen (or **Settings → Data → Erase everything**).
-3. **Setup assistant** (about five minutes, can be resumed later):
+3. **Quick start**: import your **latest payslip as a PDF**. The app reads your name, company, start date, collective agreement, status, base salary, monthly hours, health insurance, transport refund, contribution rate and withholding tax rate, and pre-fills everything. The payslip is read in the browser (nothing is sent); social security number and IBAN are not kept. If your payslip is not recognised, choose "I'd rather type everything".
+4. **Setup assistant** (about five minutes, can be resumed later), pre-filled if you imported your payslip: you check and complete.
    - **You and your contract**: name, company, start date, **collective agreement** and status (ETAM or manager), working day length.
    - **Pay**: annual gross salary, transport refund, health insurance employee share, contribution and withholding tax rates.
    - **Yearly bonuses**: holiday bonus (mandatory under Syntec), 13th month, payment month.
    - **On-call**: daily bonus, weekend / public holiday multiplier, your name in the rota.
    - **Payslips**: import PDFs (month and amounts read automatically when the layout is recognised) or type the figures.
    - **On-call interventions**: paste straight from a spreadsheet, with the **hours actually counted**.
-4. **Reminders**: in **Settings → Time clock and reminders**, set your hours, toggle each reminder, then download the calendar file.
+5. **Reminders**: in **Settings → Time clock and reminders**, set your hours, toggle each reminder, then download the calendar file.
 
-| Guided tour | Assistant: contract and agreement | Assistant: payslips |
-|---|---|---|
-| ![Tutorial](docs/en/tutorial.png) | ![Contract](docs/en/wizard-contract.png) | ![Payslips](docs/en/wizard-payslips.png) |
+| Guided tour | Quick start | Assistant: contract and agreement | Assistant: payslips |
+|---|---|---|---|
+| ![Tutorial](docs/en/tutorial.png) | ![Quick start](docs/en/quick-start.png) | ![Contract](docs/en/wizard-contract.png) | ![Payslips](docs/en/wizard-payslips.png) |
 
 ## Features
 

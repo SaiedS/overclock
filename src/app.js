@@ -1493,7 +1493,7 @@
     ['📄 Bulletins de paie', 'Importe tes bulletins en PDF : l\'appli essaie de lire le mois et les montants (brut, heures sup, primes, net, impôt…). Si ton bulletin n\'est pas reconnu, saisis les chiffres à la main. Le récap compare ensuite le calculé et le payé.'],
     ['🏖 Congés, frais et documents', 'Les congés sont décomptés en jours ouvrables (vendredi = 2 jours, réglable). Les notes de frais se préparent mois par mois avec leurs factures, puis s\'impriment en PDF. Tout est rangé dans Docs.'],
     ['🔔 Rappels', 'Les rappels (pointage, astreinte du jour, bulletin, fin de mois, heures sup du soir) s\'affichent en haut de l\'accueil. Pour les recevoir sur ton téléphone même appli fermée, télécharge le fichier agenda dans Réglages → Pointage et rappels. Chaque rappel se désactive séparément.'],
-    ['🚀 À toi de jouer', 'Quand tu as fait le tour, efface la démo : un assistant t\'aide à entrer ton salaire, tes primes, tes bulletins et tes interventions. Tu peux revoir ce tutoriel dans Réglages → Aide.']
+    ['🚀 À toi de jouer', 'Quand tu as fait le tour, efface la démo : importe ton dernier bulletin de salaire et l\'appli se configure presque toute seule (nom, entreprise, convention, salaire, mutuelle…). Un assistant t\'aide ensuite à vérifier et compléter. Tu peux revoir ce tutoriel dans Réglages → Aide.']
   ];
   function openTuto(i) {
     i = i || 0; const [title, txt] = TUTO[i], last = i === TUTO.length - 1;
@@ -1554,6 +1554,7 @@
       setTimeout(() => openWizard(step + 1), 60); return true;
     });
     const save = f.querySelector('button[value=save]'); save.textContent = step >= WIZ_N - 1 ? 'Terminer' : 'Suivant';
+    if (!step) { const w = document.createElement('div'); w.className = 'btns'; w.style.marginTop = '14px'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = t('Remplir depuis mon bulletin'); b.onclick = () => { closeSheet(); openQuick(); }; w.appendChild(b); f.querySelector('.sb').appendChild(w); }
     if (step) { const w = document.createElement('div'); w.className = 'btns'; w.style.marginTop = '14px'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = '‹ Retour'; b.onclick = () => { closeSheet(); openWizard(step - 1); }; w.appendChild(b); f.querySelector('.sb').appendChild(w); }
     const q = s => f.querySelector(s);
     if (q('#wImp')) q('#wImp').onclick = async () => { const file = await pickFile('application/pdf,image/*'); if (!file) return; try { const mm = await importBulletin(file, ''); if (mm) q('#wDone').textContent = '✓ ' + L.monthLabel(mm) + ' importé. Tu peux en importer un autre.'; } catch (e) { toast(e.message, true); } };
@@ -1887,6 +1888,90 @@
     return b;
   }
 
+
+  // Informations de démarrage lues sur un bulletin : identité, employeur, contrat, convention, rémunération.
+  // Tout est lu dans le navigateur ; les numéros sensibles (sécurité sociale, IBAN) sont ignorés.
+  function parseSetup(lines) {
+    const norm = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const nums = x => (x.match(/-?\s?\d{1,3}(?: \d{3})*(?:[.,]\d+)?/g) || []).map(v => +v.replace(/\s/g, '').replace(',', '.'));
+    const title = x => x.toLowerCase().replace(/(^|[\s'-])([a-zà-ÿ])/g, (m, a, c) => a + c.toUpperCase());
+    const o = {}; let apec = false, convLine = '';
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i], l = norm(raw); let m;
+      if (/##/.test(raw)) continue;
+      if (!o.entreprise && i < 6 && /^[A-ZÀ-Ü0-9&'’ .,-]{3,}$/.test(raw.replace(/\s+\d+$/, '')) && !/bulletin|salaire|periode/.test(l) && !/^\d/.test(raw)) o.entreprise = raw.replace(/\s+\d+$/, '').trim();
+      if (!o.entreprise && (m = raw.match(/^(?:employeur|raison sociale|soci[ée]t[ée]|entreprise)\s*:\s*(.+)$/i))) o.entreprise = m[1].trim();
+      if (!o.nom && (m = raw.match(/\b(?:Monsieur|Madame|Mademoiselle|M\.|Mme)\s+([A-ZÀ-Ü][A-ZÀ-Ü'’-]+(?:\s+[A-ZÀ-Ü][A-ZÀ-Ü'’-]+)*)\s*$/))) {
+        const w = m[1].split(/\s+/); o.nom = title(w.slice(0, Math.max(1, w.length - 1)).join(' ')); if (w.length > 1) o.prenom = title(w[w.length - 1]);
+      }
+      if (!o.nom && (m = raw.match(/^nom\s*:\s*(.+)$/i))) o.nom = title(m[1].trim());
+      if (!o.prenom && (m = raw.match(/^pr[ée]nom\s*:\s*(.+)$/i))) o.prenom = title(m[1].trim());
+      if (!o.entree && (m = l.match(/(?:date d'entree|entree le|entree|date d'anciennete)\s*:?\s*(\d{2})[\/.](\d{2})[\/.](\d{4})/))) o.entree = m[3] + '-' + m[2] + '-' + m[1];
+      if (!o.statutTxt && (m = l.match(/(?:statut(?: professionnel)?|categorie)\s*:\s*([a-z .-]+)/))) o.statutTxt = m[1].trim();
+      if (/^apec\b/.test(l)) apec = true;
+      if (!convLine && (m = l.match(/convention collective\s*:?\s*(.+)$/))) convLine = m[1];
+      if (/idcc\s*:?\s*\d{4}/.test(l) && !convLine) convLine = l;
+      if (/^salaire de base\b/.test(l) && o.base == null) { const n = nums(raw); o.base = n[n.length - 1]; const h = n.find(v => v >= 100 && v <= 220); if (h) o.heuresMois = h; }
+      if (/complementaire\s*-?\s*sante|mutuelle|frais de sante/.test(l) && o.mutuelle == null) { const n = nums(raw).filter(v => v > 0); if (n.length === 2) o.mutuelle = n[0]; else if (n.length >= 3) o.mutuelle = n[2]; }
+      if (/navigo|remboursement (des )?(frais de )?transport|indemnite transport|forfait mobilite/.test(l) && o.transport == null) { const n = nums(raw); if (n.length) o.transport = n[n.length - 1]; }
+      if (/^total des cotisations/.test(l) && o.cotis == null) { const n = nums(raw); if (n.length) o.cotis = n[0]; }
+      if (/^salaire brut\b/.test(l) && o.brut == null) { const n = nums(raw); if (n.length) o.brut = n[n.length - 1]; }
+      if (/^impot sur le revenu preleve a la source/.test(l) && o.pasTaux == null) { const n = nums(raw); if (n.length >= 3 && Math.abs(n[n.length - 2]) <= 50) o.pasTaux = Math.abs(n[n.length - 2]); }
+    }
+    const st = o.statutTxt || '';
+    o.statut = /cadre|ingenieur/.test(st) && !/non[ -]?cadre/.test(st) ? 'cadre' : /etam|employe|technicien|maitrise|non[ -]?cadre/.test(st) ? 'etam' : apec ? 'cadre' : '';
+    const cv = convLine;
+    o.convention = /syntec|bureaux d'etudes|1486|ingenieurs[- ]conseils/.test(cv) ? 'syntec' : /metallurgie|3248/.test(cv) ? 'metallurgie' : cv ? 'autre' : '';
+    o.conventionTxt = cv ? convLine.trim() : '';
+    if (o.cotis && o.brut) { const t = Math.round(o.cotis / o.brut * 1000) / 10; if (t >= 8 && t <= 35) o.tauxCotis = t; }
+    if (o.heuresMois) o.jourH = Math.round(o.heuresMois * 12 / 52 / 5 * 4) / 4;
+    if (o.base) o.brutAnnuel = Math.round(o.base * 12);
+    for (const k of ['mutuelle', 'transport']) if (o[k] != null && !(o[k] > 0 && o[k] < 1000)) delete o[k];
+    return o;
+  }
+
+  // Démarrage rapide : on lit le dernier bulletin pour préremplir l'assistant
+  function openQuick() {
+    const f = openSheet('Démarrage rapide',
+      '<p class="small">Importe ton dernier bulletin de salaire en PDF : l\'appli y lit ton nom, ton entreprise, ta date d\'entrée, ta convention collective, ton statut, ton salaire, ta mutuelle, ton transport et ton taux d\'impôt, puis préremplit l\'assistant. Tu vérifies et tu complètes ensuite.</p>' +
+      '<p class="small muted">Le fichier est lu dans ton navigateur et rangé dans Docs : rien n\'est envoyé. Les numéros sensibles (sécurité sociale, IBAN) ne sont pas repris.</p>' +
+      '<div class="btns"><button type="button" class="btn pri" id="qImp">Importer mon dernier bulletin (PDF)</button><button type="button" class="btn" id="qMan">Je préfère tout saisir</button></div>', async () => true);
+    f.querySelector('button[value=save]').hidden = true;
+    f.querySelector('#qMan').onclick = () => { closeSheet(); openWizard(0); };
+    f.querySelector('#qImp').onclick = async () => {
+      const file = await pickFile('application/pdf'); if (!file) return;
+      if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) return toast('Il faut le PDF du bulletin', true);
+      let lines = null; toast('Lecture du bulletin…');
+      try { lines = await pdfLines(new Uint8Array(await file.arrayBuffer())); } catch (e) { }
+      if (!lines || !lines.length) { toast('Bulletin illisible (PDF scanné ?) : on passe à la saisie', true); closeSheet(); return openWizard(0); }
+      const o = parseSetup(lines), c = cfg(), patch = {};
+      for (const k of ['prenom', 'nom', 'entreprise', 'entree', 'statut', 'convention', 'heuresMois', 'jourH', 'mutuelle', 'transport', 'tauxCotis', 'pasTaux']) if (o[k] !== undefined && o[k] !== '' && o[k] != null) patch[k] = o[k];
+      if (patch.convention) Object.assign(patch, { tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '' });
+      if (patch.prenom) patch.signature = patch.prenom;
+      if (o.brutAnnuel) patch.salaires = [{ from: o.entree || L.todayISO(), brut: o.brutAnnuel }];
+      saveCfg(patch);
+      let mm = null; try { mm = await importBulletin(file, ''); } catch (e) { }
+      const R = L.rules(Object.assign({}, c, patch)), eur = v => L.fmtEur(v), nb = v => Number(v).toLocaleString(L.LOC);
+      const item = (ok, lab, val) => '<li class="' + (ok ? 'ok' : 'ko') + '"><span>' + (ok ? '✓' : '✗') + '</span> <span>' + esc(lab) + '</span>' + (ok && val != null ? ' <b>' + esc(String(val)) + '</b>' : ok ? '' : ' <i>' + esc('à compléter') + '</i>') + '</li>';
+      const list = '<ul class="found">' +
+        item(!!(o.prenom || o.nom), 'Nom et prénom', [o.prenom, o.nom].filter(Boolean).join(' ')) +
+        item(!!o.entreprise, 'Entreprise', o.entreprise) +
+        item(!!o.entree, 'Date d\'entrée', o.entree ? o.entree.split('-').reverse().join('/') : null) +
+        item(!!o.convention, 'Convention collective', o.convention ? R.nom : null) +
+        item(!!o.statut, 'Statut', o.statut === 'cadre' ? 'Ingénieur ou cadre' : o.statut === 'etam' ? 'ETAM' : null) +
+        item(!!o.brutAnnuel, 'Salaire brut annuel (base × 12)', o.brutAnnuel ? eur(o.brutAnnuel) : null) +
+        item(!!o.heuresMois, 'Heures mensuelles', o.heuresMois ? nb(o.heuresMois) : null) +
+        item(o.mutuelle != null, 'Mutuelle, part salariale', o.mutuelle != null ? eur(o.mutuelle) : null) +
+        item(o.transport != null, 'Remboursement transport', o.transport != null ? eur(o.transport) : null) +
+        item(!!o.tauxCotis, 'Cotisations salariales', o.tauxCotis ? nb(o.tauxCotis) + ' %' : null) +
+        item(o.pasTaux != null, 'Taux de prélèvement à la source', o.pasTaux != null ? nb(o.pasTaux) + ' %' : null) +
+        item(!!mm, 'Bulletin enregistré', mm ? L.monthLabel(mm) : null) + '</ul>';
+      closeSheet();
+      const g = openSheet('Ce que j\'ai trouvé', list + '<p class="small muted">Le salaire annuel est calculé avec 12 mois : si tu as un 13e mois ou des primes fixes, ajuste-le à l\'étape suivante. Tout reste modifiable dans Réglages.</p>', async () => { setTimeout(() => openWizard(0), 60); return true; });
+      g.querySelector('button[value=save]').textContent = 'Vérifier et compléter';
+    };
+  }
+
   // Importe un bulletin (PDF ou photo) : enregistre le fichier, lit les montants et enregistre le bulletin du mois
   async function importBulletin(file, fallbackMonth) {
     let p = null;
@@ -2026,7 +2111,7 @@
     try { await IDB.clear(); } catch (e) { }
     persist(); ui.view = 'settings'; saveUI(); render();
     setStatus('Enregistré sur cet appareil', 'ok'); toast('Tout est effacé : commence par tes réglages');
-    setTimeout(() => openWizard(0), 400);
+    setTimeout(() => openQuick(), 400);
   }
 
   // ===================== Appli Android (Capacitor) et appli web installée (iPhone) =====================
