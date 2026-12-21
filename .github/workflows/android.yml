@@ -21,6 +21,8 @@ concurrency:
 
 jobs:
   build:
+    # Dans un fork, l'APK n'est compilé que si la variable BUILD_ANDROID vaut true (il faut alors sa propre clé de signature)
+    if: github.repository == 'SaiedS/overclock' || vars.BUILD_ANDROID == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

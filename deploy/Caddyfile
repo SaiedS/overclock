@@ -8,7 +8,7 @@ overclock.example.com {
 	file_server
 
 	# Ne servir que l'appli (pas le dossier .git ni les fichiers de déploiement)
-	@hidden path /.git* /deploy/* /docs/* /data/* /api/config* /functions/* /README* /LICENSE /SECURITY.md
+	@hidden path /.git* /deploy/* /docs/* /data/* /api/config* /functions/* /README* /HEBERGER.md /HOSTING.md /LICENSE /SECURITY.md
 	respond @hidden 404
 
 	header {

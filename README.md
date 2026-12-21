@@ -21,6 +21,7 @@ Elle est faite pour être partagée entre collègues : une seule instance peut s
 
 ## Sommaire
 - [Démarrer](#démarrer)
+- [Héberger ta propre copie (guide pas à pas)](HEBERGER.md)
 - [Sur ton téléphone : Android et iPhone](#sur-ton-téléphone--android-et-iphone)
 - [Premier lancement](#premier-lancement)
 - [Fonctionnalités](#fonctionnalités)
@@ -33,6 +34,9 @@ Elle est faite pour être partagée entre collègues : une seule instance peut s
 ## Démarrer
 
 ### Instance privée pour ton équipe : Cloudflare Pages + Access (recommandé, gratuit)
+
+> **Chacun sa copie ?** Si chaque collègue préfère héberger sa propre instance, à son nom, le guide pas à pas est ici : **[Héberger ta propre copie d'Overclock](HEBERGER.md)** (fork GitHub + Cloudflare, environ 25 minutes, mises à jour en un clic avec « Sync fork », sans perte de données).
+
 
 L'appli et l'APK Android sont publiés sur Cloudflare et **réservés aux personnes autorisées** : les autres ne voient qu'une page de connexion. Gratuit jusqu'à 50 utilisateurs, sans nom de domaine à acheter (adresse `overclock.pages.dev`).
 
@@ -171,7 +175,7 @@ Le workflow [`.github/workflows/android.yml`](.github/workflows/android.yml) com
 1. **Une seule fois**, sur ton ordinateur (avec Java et [GitHub CLI](https://cli.github.com) connecté) : `sh mobile/scripts/create-signing-key.sh TON-COMPTE/overclock`. Le script crée la clé de signature, l'enregistre dans les secrets du dépôt et affiche son mot de passe. **Garde le fichier `.jks` et le mot de passe** : sans eux, impossible de publier une mise à jour qui s'installe par-dessus.
 2. Publie une version : `git tag v1.0.0 && git push origin v1.0.0`.
 
-Sans clé (dans un fork par exemple), l'APK est signé avec une clé de test : il s'installe, mais chaque nouvelle version demandera de désinstaller la précédente (et donc de perdre les données). Pour développer : `cd mobile && npm ci && npm run sync`, puis ouvre `mobile/android` dans Android Studio.
+Dans un fork, la compilation Android est désactivée par défaut : crée la variable de dépôt `BUILD_ANDROID` = `true` (Settings → Secrets and variables → Actions → Variables) après avoir créé ta clé. Sans clé, l'APK est signé avec une clé de test : il s'installe, mais chaque nouvelle version demandera de désinstaller la précédente (et donc de perdre les données). Pour développer : `cd mobile && npm ci && npm run sync`, puis ouvre `mobile/android` dans Android Studio.
 
 ## Premier lancement
 

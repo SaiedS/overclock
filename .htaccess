@@ -16,5 +16,5 @@ Options -Indexes
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
   # Ne servir que l'appli
   RewriteRule ^(\.git|deploy|docs|data|functions)(/|$) - [R=404,L]
-  RewriteRule ^(README.*|LICENSE|SECURITY\.md)$ - [R=404,L]
+  RewriteRule ^(README.*|HEBERGER\.md|HOSTING\.md|LICENSE|SECURITY\.md)$ - [R=404,L]
 </IfModule>

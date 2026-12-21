@@ -21,6 +21,7 @@ It is built to be shared between colleagues: one instance can serve a whole team
 
 ## Contents
 - [Getting started](#getting-started)
+- [Host your own copy (step-by-step guide)](HOSTING.md)
 - [On your phone: Android and iPhone](#on-your-phone-android-and-iphone)
 - [First launch](#first-launch)
 - [Features](#features)
@@ -33,6 +34,9 @@ It is built to be shared between colleagues: one instance can serve a whole team
 ## Getting started
 
 ### Private instance for your team: Cloudflare Pages + Access (recommended, free)
+
+> **One copy each?** If each colleague prefers to host their own instance, in their own name, the step-by-step guide is here: **[Host your own copy of Overclock](HOSTING.md)** (GitHub fork + Cloudflare, about 25 minutes, one-click updates with "Sync fork", no data loss).
+
 
 The app and the Android APK are published on Cloudflare and **restricted to authorised people**: everyone else only sees a sign-in page. Free up to 50 users, no domain to buy (address `overclock.pages.dev`).
 
@@ -171,7 +175,7 @@ The workflow [`.github/workflows/android.yml`](.github/workflows/android.yml) bu
 1. **Once**, on your computer (with Java and [GitHub CLI](https://cli.github.com) logged in): `sh mobile/scripts/create-signing-key.sh YOUR-ACCOUNT/overclock`. The script creates the signing key, stores it in the repository secrets and prints its password. **Keep the `.jks` file and the password**: without them, you cannot publish an update that installs over the previous one.
 2. Publish a version: `git tag v1.0.0 && git push origin v1.0.0`.
 
-Without a key (in a fork, for example), the APK is signed with a test key: it installs, but every new version requires uninstalling the previous one (and losing data). To develop: `cd mobile && npm ci && npm run sync`, then open `mobile/android` in Android Studio.
+In a fork, the Android build is off by default: create the repository variable `BUILD_ANDROID` = `true` (Settings → Secrets and variables → Actions → Variables) after creating your key. Without a key, the APK is signed with a test key: it installs, but every new version requires uninstalling the previous one (and losing data). To develop: `cd mobile && npm ci && npm run sync`, then open `mobile/android` in Android Studio.
 
 ## First launch
 
