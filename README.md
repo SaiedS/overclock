@@ -199,7 +199,7 @@ Dans un fork, la compilation Android est désactivée par défaut : crée la var
 ### Pointage et solde d'heures
 - Arrivée, pause, pause WC, reprise et départ en un geste, avec un compteur en direct sur l'accueil.
 - Chaque jour pointé compte **travaillé − attendu** (7 h par défaut, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les congés).
-- Le **solde global** se lit ainsi : *jours en plus* − *jours en moins*. Dans l'exemple ci-dessous : +2 h 47 de journées longues, −25 min de journées courtes, soit **+2 h 22**. Dès **1 minute** de dépassement, l'appli te demande quoi en faire ; tant que tu n'as pas choisi, ce temps est déjà inclus dans le solde. Les retards comptent directement.
+- Le **solde global** se lit ainsi : *jours en plus* − *jours en moins*. Dans l'exemple ci-dessous : +3 h 07 de journées longues, −20 min de journées courtes, soit **+2 h 47**. Les pauses WC comptent comme du temps de travail (option pour les déduire dans Réglages → Pointage et rappels). Dès **1 minute** de dépassement, l'appli te demande quoi en faire ; tant que tu n'as pas choisi, ce temps est déjà inclus dans le solde. Les retards comptent directement.
 - Pour chaque journée qui dépasse, tu choisis : **heure sup** (payée, elle sort du solde), **temps de travail** (reste dans le solde et rattrape les jours plus courts) ou **ignorer** (non compté).
 - Résumé **par jour, par semaine et par mois** dans Récap → Temps de travail.
 

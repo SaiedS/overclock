@@ -260,6 +260,8 @@
     'La sauvegarde automatique contient tes saisies ; « Sauvegarder et envoyer » ajoute aussi les fichiers joints (bulletins, factures, demandes de congé).': 'The automatic backup holds your entries; “Back up and send” also adds attached files (payslips, receipts, leave requests).',
     'Pour une copie hors du téléphone, « Sauvegarder et envoyer » propose Google Drive, ton e-mail, etc. La sauvegarde automatique contient tes saisies ; « Sauvegarder et envoyer » ajoute aussi les fichiers joints (bulletins, factures, demandes de congé).': 'For a copy off the phone, “Back up and send” offers Google Drive, your email, etc. The automatic backup holds your entries; “Back up and send” also adds attached files (payslips, receipts, leave requests).',
     'Elle contient tes saisies et les fichiers joints (bulletins, factures, demandes de congé).': 'It holds your entries and attached files (payslips, receipts, leave requests).',
+    'Déduire les pauses WC du temps travaillé': 'Deduct restroom breaks from worked time',
+    'Désactivé par défaut : un passage aux toilettes n\'est pas une pause et reste du temps de travail. Les pauses WC restent affichées à part.': 'Off by default: a restroom visit is not a break and remains working time. Restroom breaks are still shown separately.',
     'Bulletins': 'Payslips', 'Voir le bulletin (PDF)': 'View payslip (PDF)', 'Voir tous les bulletins PDF': 'View all payslip PDFs', 'Bulletin PDF': 'Payslip PDF', 'Pas encore de PDF pour ce mois': 'No PDF for this month yet', 'Voir': 'View',
     'Remplacer le PDF': 'Replace PDF', 'Joindre le PDF': 'Attach PDF', 'Enregistre le bulletin pour joindre son PDF.': 'Save the payslip to attach its PDF.', 'Bulletin PDF enregistré': 'Payslip PDF saved', '· PDF': '· PDF',
   };

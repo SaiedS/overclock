@@ -1015,7 +1015,7 @@
   function ptCalc(p, live) {
     const ev = (p && p.ev ? p.ev.slice() : []).filter(e => e.t).sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
     let st = 'none', since = null, work = 0, pause = 0, wc = 0, nwc = 0, first = null, last = null;
-    const add = (s, a, b) => { const d = Math.max(0, L.toMin(b) - L.toMin(a)); if (s === 'work') work += d; else if (s === 'pause') pause += d; else if (s === 'wc') wc += d; };
+    const add = (s, a, b) => { const d = Math.max(0, L.toMin(b) - L.toMin(a)); if (s === 'work') work += d; else if (s === 'pause') pause += d; else if (s === 'wc') { wc += d; if (!cfg().wcDeduit) work += d; } };
     for (const e of ev) {
       if (since && st !== 'out' && st !== 'none') add(st, since, e.t);
       if (e.k === 'in' || e.k === 'back') { st = 'work'; if (!first) first = e.t; }
@@ -1158,6 +1158,7 @@
     const tg = (k, lab, sub) => '<label class="tgl"><input type="checkbox" data-notif="' + esc(k) + '"' + (n[k] ? ' checked' : '') + '><span><b>' + esc(lab) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></label>';
     const tm = (k, lab) => '<label class="fld"><span>' + esc(lab) + '</span><input type="time" data-hor="' + esc(k) + '" value="' + esc(h[k]) + '"></label>';
     return '<section class="card"><div class="ct">Pointage et rappels</div>' +
+      '<label class="tgl"><input type="checkbox" data-wcded="1"' + (cfg().wcDeduit ? ' checked' : '') + '><span><b>Déduire les pauses WC du temps travaillé</b><small>Désactivé par défaut : un passage aux toilettes n\'est pas une pause et reste du temps de travail. Les pauses WC restent affichées à part.</small></span></label>' +
       tg('pointage', 'Pointage', 'Arrivée, pause, reprise et départ') +
       tg('astreinte', 'Astreinte du jour', 'Quand c\'est toi qui as le téléphone') + tg('astreinteWE', 'Astreinte le week-end aussi', '') +
       tg('hsDaily', 'Heures sup et interventions', 'Chaque soir, si rien n\'est saisi') +
@@ -1246,6 +1247,7 @@
   }
   function notifChange(t) {
     if (t.dataset.notif) { saveCfg({ notif: Object.assign({}, NOTIF_DEF, cfg().notif || {}, { [t.dataset.notif]: t.checked }) }); return true; }
+    if (t.dataset.wcded) { saveCfg({ wcDeduit: t.checked }); return true; }
     if (t.dataset.hor) { if (t.value) saveCfg({ horaires: Object.assign({}, hor(), { [t.dataset.hor]: t.value }) }); return true; }
     return false;
   }
