@@ -48,6 +48,7 @@ Il n'y a ni compte, ni cookie, ni statistiques, ni appel à un service tiers. Le
 ## Ce qui reste à ta charge
 
 - Héberger en **HTTPS** uniquement.
+- Pour une équipe, restreindre l'accès à l'instance : Cloudflare Access (connexion par e-mail pro ou Microsoft 365, gratuit jusqu'à 50 personnes) est décrit dans le README. Seul `/api/sync` reste joignable sans cette connexion, protégé par l'identifiant serveur.
 - Si tu héberges pour des collègues : garder le serveur à jour, protéger `config.php`, idéalement placer `data_dir` hors du dossier public.
 - Sur un appareil partagé, ne pas utiliser l'appli (ou effacer les données : Réglages → Tout effacer).
 - Conserver la clé secrète : sans elle, les données du serveur sont perdues.

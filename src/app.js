@@ -296,7 +296,7 @@
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
     const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + esc(k) + '" type="' + esc(type) + '"' + (step ? ' step="' + esc(step) + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
     return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' +
-      helpCard() + lockCard() + syncCard() + notifCard() + geoCard() + backupCard() + 
+      helpCard() + apkCard() + lockCard() + syncCard() + notifCard() + geoCard() + backupCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
       sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + esc(i) + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + esc(i) + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + esc(i) + '" aria-label="Supprimer">×</button></div>').join('') +
       '<small class="muted">Chaque salaire s\'applique à partir de sa date. Taux horaire = brut ÷ 12 ÷ ' + esc(c.heuresMois) + ' h.</small></section>' +
@@ -2262,6 +2262,14 @@
       (NAT ? (has ? '<p class="small">' + esc('Automatique chaque jour dans Documents/Overclock, les 7 dernières sont gardées' + (last ? ' · dernière : ' + last : '')) + '</p>' : '<p class="small warn">Choisis un mot de passe pour activer la sauvegarde automatique.</p>') : '') +
       '<div class="btns">' + (NAT ? '<button class="btn" data-act="bkPass">' + (has ? 'Changer le mot de passe' : 'Choisir un mot de passe') + '</button>' : '') + '<button class="btn" data-act="bkNow">' + (NAT ? 'Sauvegarder et envoyer' : 'Télécharger une sauvegarde chiffrée') + '</button></div>' +
       '<p class="small muted">' + (NAT ? 'Pour une copie hors du téléphone, « Sauvegarder et envoyer » propose Google Drive, ton e-mail, etc. ' : '') + 'Les fichiers joints (PDF, photos) ne sont pas inclus.</p></section>';
+  }
+  // Lien de téléchargement de l'appli Android, quand l'instance le propose (Cloudflare Pages)
+  let apkVer = null;
+  if (!NAT && location.protocol === 'https:') fetch('download/version.txt', { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.text() : null).then(v => { v = (v || '').trim(); if (/^v\d+\.\d+\.\d+$/.test(v)) { apkVer = v; if (ui.view === 'settings') render(); } }).catch(() => { });
+  function apkCard() {
+    if (NAT || !apkVer) return '';
+    return '<section class="card"><div class="ct">Appli Android</div><p class="small">' + esc('Version ' + apkVer + ' : données chiffrées, verrouillage par empreinte, vraies notifications, rappel au bureau.') + '</p>' +
+      '<a class="btn pri" href="download/overclock.apk" download>Télécharger l\'appli Android</a><p class="small muted">Sur ton téléphone Android : ouvre le fichier téléchargé et autorise l\'installation pour cette source. Les mises à jour s\'installent par-dessus, sans perte de données.</p></section>';
   }
   function mobileChange(el) { if (geoChange(el)) return true; if (el.dataset.lock) { if (NAT) { lockSave({ on: el.checked }); toast(el.checked ? 'Verrouillage activé' : 'Verrouillage désactivé'); } else passkeySetup(el.checked); return true; } return false; }
   async function mobileAction(a) {

@@ -254,6 +254,8 @@
     'Recherche de ta position…': 'Finding your position…',
     'Position introuvable : autorise la localisation et réessaie': 'Position not found: allow location and try again',
     'Lecture des données impossible : ': 'Could not read data: ', 'Enregistrement impossible : ': 'Could not save: ',
+    'Appli Android': 'Android app', 'Télécharger l\'appli Android': 'Download the Android app',
+    'Sur ton téléphone Android : ouvre le fichier téléchargé et autorise l\'installation pour cette source. Les mises à jour s\'installent par-dessus, sans perte de données.': 'On your Android phone: open the downloaded file and allow installs from that source. Updates install over the previous version, without data loss.',
     'Bulletins': 'Payslips', 'Voir le bulletin (PDF)': 'View payslip (PDF)', 'Voir tous les bulletins PDF': 'View all payslip PDFs', 'Bulletin PDF': 'Payslip PDF', 'Pas encore de PDF pour ce mois': 'No PDF for this month yet', 'Voir': 'View',
     'Remplacer le PDF': 'Replace PDF', 'Joindre le PDF': 'Attach PDF', 'Enregistre le bulletin pour joindre son PDF.': 'Save the payslip to attach its PDF.', 'Bulletin PDF enregistré': 'Payslip PDF saved', '· PDF': '· PDF',
   };
@@ -299,6 +301,7 @@
     [/^Fichier reçu : (.+)\. Où le ranger \?$/, 'File received: $1. Where should it go?'], [/^Enregistré dans Documents\/Overclock : (.+)$/, 'Saved in Documents/Overclock: $1'],
     [/^Automatique chaque jour dans Documents\/Overclock, les 7 dernières sont gardées( · dernière : (.+))?$/, (_, x, d) => 'Automatic every day in Documents/Overclock, the last 7 are kept' + (d ? ' · last: ' + d : '')],
     [/^Lecture des données impossible : (.*)$/, 'Could not read data: $1'], [/^Enregistrement impossible : (.*)$/, 'Could not save: $1'], [/^Rappel de bureau indisponible : (.*)$/, 'Office reminder unavailable: $1'],
+    [/^Version (v[\d.]+) : données chiffrées, verrouillage par empreinte, vraies notifications, rappel au bureau\.$/, 'Version $1: encrypted data, fingerprint lock, real notifications, office reminder.'],
     [/^Bulletin de paie (.+)$/, 'Payslip $1'],
     [/^Bulletin (.+) enregistré et rempli depuis le PDF$/, 'Payslip $1 saved and filled from the PDF'],
   ];

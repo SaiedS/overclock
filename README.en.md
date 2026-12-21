@@ -32,7 +32,44 @@ It is built to be shared between colleagues: one instance can serve a whole team
 
 ## Getting started
 
-### Online with GitHub Pages
+### Private instance for your team: Cloudflare Pages + Access (recommended, free)
+
+The app and the Android APK are published on Cloudflare and **restricted to authorised people**: everyone else only sees a sign-in page. Free up to 50 users, no domain to buy (address `overclock.pages.dev`).
+
+**1. Cloudflare account and token**
+1. Create an account at [dash.cloudflare.com](https://dash.cloudflare.com).
+2. Note your **Account ID** (account home page, right column, or in the URL).
+3. **Profile → API Tokens → Create Token → Custom token**: permission *Account → Cloudflare Pages → Edit*, limited to your account. Copy the token.
+4. On your computer, in the repository folder:
+   ```bash
+   gh secret set CLOUDFLARE_ACCOUNT_ID -R YOUR-ACCOUNT/overclock     # paste the Account ID
+   gh secret set CLOUDFLARE_API_TOKEN -R YOUR-ACCOUNT/overclock      # paste the token
+   gh workflow run "Cloudflare Pages" -R YOUR-ACCOUNT/overclock
+   ```
+   The workflow [`cloudflare.yml`](.github/workflows/cloudflare.yml) creates the `overclock` project and publishes the app, the sync module and the latest APK (`download/overclock.apk`). It runs again on every change and every new Android release.
+
+**2. Lock access (Cloudflare Access)**
+1. **Zero Trust** (left menu) → pick a team name → **Free** plan. Cloudflare may ask for a payment method: nothing is charged on the free plan.
+2. **Settings → Authentication → Login methods → Add new → One-time PIN**: sign-in with a code sent by email. (You can add **Azure AD / Microsoft Entra ID** to sign in with the company's Microsoft 365 account.)
+3. **Access → Applications → Add an application → Self-hosted**:
+   - name: `Overclock`, session duration: **1 month**;
+   - domain: `overclock.pages.dev` (and your custom domain if you add one);
+   - rule: **Allow**, *Include* → **Emails ending in** `@yourcompany.com` (or *Emails*: your colleagues' list).
+4. A second application for the Android app's sync (which does not go through the sign-in page): **Self-hosted**, domain `overclock.pages.dev`, path `api/sync`, rule **Bypass** → *Include* → **Everyone**. That path stays protected by each person's server ID.
+5. Pages project → **Settings → General → Access policy → Enable**: also locks preview addresses (`*.overclock.pages.dev`).
+
+Check in a private window: `https://overclock.pages.dev` must show the Cloudflare sign-in page.
+
+**3. Sync across devices (optional)**: see [Cloudflare Pages](#cloudflare-pages-free) below, steps 3 to 6.
+
+**4. For your colleagues**: send them the address. They sign in with their work email, then:
+- **Android**: Settings → **Download the Android app**;
+- **iPhone**: Safari → Share → "Add to Home Screen".
+
+The GitHub repository (code and APK in Releases) can stay public: it holds no data and no secrets. If you want the APK to be downloadable only from the private instance, make the repository private (**Settings → Danger Zone → Change visibility**): both workflows keep working.
+
+### Online with GitHub Pages (public)
+Note: a GitHub Pages site is reachable by anyone. For a team, prefer the private instance above.
 1. Fork this repository.
 2. *Settings → Pages* → source: `main` branch, `/ (root)` folder.
 3. Open the address GitHub gives you, then add the page to your phone's home screen (Safari: Share → "Add to Home Screen"; Chrome: ⋮ → "Add to Home screen").
@@ -229,11 +266,11 @@ The server administrator never sees your secret key and cannot read your data. F
 
 #### Cloudflare Pages (free)
 1. Fork this repository.
-2. In Cloudflare, create a **Pages** project linked to your fork. Build command: *empty*. Output folder: `/`. The `functions/` folder and the `_headers` file (security headers) are picked up automatically.
+2. Publish it to Cloudflare Pages with the included workflow: see [Private instance for your team](#private-instance-for-your-team-cloudflare-pages--access-recommended-free). The `functions/` folder and the `_headers` file (security headers) are published with the app.
 3. Create a **KV namespace** (Storage → KV) and add a **KV binding** named `OVERCLOCK` to the project.
 4. Add a **secret** `SYNC_TOKENS`: everyone's server IDs, comma-separated.
 5. Recommended: a **WAF → Rate limiting** rule on `/api/sync` (for example 30 requests per minute per IP).
-6. Redeploy, add your **custom domain**, then in the app: **Settings → Sync**, address `api/sync`, your key → **Turn on**.
+6. Rerun the "Cloudflare Pages" workflow (Actions tab), then in the app: **Settings → Sync**, address `api/sync`, your key → **Turn on**.
 
 #### Shared PHP hosting (OVHcloud, Gandi, o2switch, Infomaniak…)
 1. Get a PHP 8 plan, attach your domain and turn on the free **SSL certificate**.

@@ -1,0 +1,81 @@
+# Publie l'appli sur Cloudflare Pages (site privé derrière Cloudflare Access) :
+#   - l'appli web (installable sur iPhone et Android) ;
+#   - le module de synchro chiffrée (functions/api/sync.js) ;
+#   - le dernier APK Android publié, dans download/overclock.apk (protégé lui aussi par Access).
+# Secrets du dépôt nécessaires : CLOUDFLARE_API_TOKEN (droit « Cloudflare Pages : Edit ») et CLOUDFLARE_ACCOUNT_ID.
+# Sans eux, ce workflow ne fait rien.
+name: Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'sw.js', 'manifest.webmanifest', '_headers', 'src/**', 'icons/**', 'functions/**', '.github/workflows/cloudflare.yml']
+  release:
+    types: [published]
+  workflow_run:
+    workflows: [Android]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: false
+
+env:
+  PROJECT: ${{ vars.CLOUDFLARE_PROJECT || 'overclock' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Secrets présents ?
+        id: ok
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$T" ] && [ -n "$A" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "Secrets Cloudflare absents : rien à publier."; echo "go=false" >> "$GITHUB_OUTPUT"; fi
+
+      # Le dépôt utilise des identifiants SHA-256 : récupération manuelle (actions/checkout ne les gère pas)
+      - name: Récupération du code
+        if: steps.ok.outputs.go == 'true'
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" fetch -q --depth 1 origin main
+          git checkout -q FETCH_HEAD
+
+      - name: Préparation du site
+        if: steps.ok.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/dist/download
+          cp -r index.html sw.js manifest.webmanifest _headers src icons site/dist/
+          cp -r functions site/
+          # dernier APK publié (s'il y en a un)
+          if gh release download -R "${{ github.repository }}" --pattern 'overclock-v*.apk' --dir /tmp/apk 2>/dev/null; then
+            cp /tmp/apk/*.apk site/dist/download/overclock.apk
+            sha256sum site/dist/download/overclock.apk | cut -d' ' -f1 > site/dist/download/overclock.apk.sha256
+            gh release view -R "${{ github.repository }}" --json tagName -q .tagName > site/dist/download/version.txt
+          fi
+          ls -R site | head -50
+
+      - uses: actions/setup-node@v4
+        if: steps.ok.outputs.go == 'true'
+        with:
+          node-version: 22
+
+      - name: Publication sur Cloudflare Pages
+        if: steps.ok.outputs.go == 'true'
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4.176.0 pages project create "$PROJECT" --production-branch main 2>/dev/null || true
+          npx --yes wrangler@4.176.0 pages deploy dist --project-name "$PROJECT" --branch main --commit-dirty=true

@@ -32,7 +32,44 @@ Elle est faite pour être partagée entre collègues : une seule instance peut s
 
 ## Démarrer
 
-### En ligne avec GitHub Pages
+### Instance privée pour ton équipe : Cloudflare Pages + Access (recommandé, gratuit)
+
+L'appli et l'APK Android sont publiés sur Cloudflare et **réservés aux personnes autorisées** : les autres ne voient qu'une page de connexion. Gratuit jusqu'à 50 utilisateurs, sans nom de domaine à acheter (adresse `overclock.pages.dev`).
+
+**1. Compte et jeton Cloudflare**
+1. Crée un compte sur [dash.cloudflare.com](https://dash.cloudflare.com).
+2. Note ton **Account ID** (page d'accueil du compte, colonne de droite, ou dans l'URL).
+3. **Profil → API Tokens → Create Token → Custom token** : permission *Account → Cloudflare Pages → Edit*, limitée à ton compte. Copie le jeton.
+4. Sur ton ordinateur, dans le dossier du dépôt :
+   ```bash
+   gh secret set CLOUDFLARE_ACCOUNT_ID -R TON-COMPTE/overclock     # colle l'Account ID
+   gh secret set CLOUDFLARE_API_TOKEN -R TON-COMPTE/overclock      # colle le jeton
+   gh workflow run "Cloudflare Pages" -R TON-COMPTE/overclock
+   ```
+   Le workflow [`cloudflare.yml`](.github/workflows/cloudflare.yml) crée le projet `overclock`, publie l'appli, le module de synchro et le dernier APK (`download/overclock.apk`). Il se relance tout seul à chaque modification et à chaque nouvelle version Android.
+
+**2. Fermer l'accès (Cloudflare Access)**
+1. **Zero Trust** (menu de gauche) → choisis un nom d'équipe → offre **Free**. Cloudflare peut demander un moyen de paiement : rien n'est débité sur l'offre gratuite.
+2. **Settings → Authentication → Login methods → Add new → One-time PIN** : connexion par code reçu par e-mail. (Tu peux ajouter **Azure AD / Microsoft Entra ID** pour se connecter avec le compte Microsoft 365 de l'entreprise.)
+3. **Access → Applications → Add an application → Self-hosted** :
+   - nom : `Overclock`, durée de session : **1 mois** ;
+   - domaine : `overclock.pages.dev` (et ton domaine personnalisé si tu en ajoutes un) ;
+   - règle : **Allow**, *Include* → **Emails ending in** `@tonentreprise.fr` (ou *Emails* : la liste de tes collègues).
+4. Deuxième application, pour la synchro de l'appli Android (qui ne passe pas par la page de connexion) : **Self-hosted**, domaine `overclock.pages.dev`, chemin `api/sync`, règle **Bypass** → *Include* → **Everyone**. Ce chemin reste protégé par l'identifiant serveur de chaque personne.
+5. Projet Pages → **Settings → General → Access policy → Enable** : ferme aussi les adresses de prévisualisation (`*.overclock.pages.dev`).
+
+Vérifie en navigation privée : `https://overclock.pages.dev` doit afficher la page de connexion Cloudflare.
+
+**3. Synchro entre appareils (facultatif)** : voir [Cloudflare Pages](#cloudflare-pages-gratuit) plus bas, étapes 3 à 6.
+
+**4. Pour tes collègues** : envoie-leur l'adresse. Ils se connectent avec leur e-mail pro, puis :
+- **Android** : Réglages → **Télécharger l'appli Android** ;
+- **iPhone** : Safari → Partager → « Sur l'écran d'accueil ».
+
+Le dépôt GitHub (code et APK dans Releases) peut rester public : il ne contient aucune donnée ni aucun secret. Si tu veux que l'APK ne soit téléchargeable que depuis l'instance privée, passe le dépôt en privé (**Settings → Danger Zone → Change visibility**) : les deux workflows continuent de fonctionner.
+
+### En ligne avec GitHub Pages (public)
+Attention : un site GitHub Pages est accessible à tout le monde. Pour une équipe, préfère l'instance privée ci-dessus.
 1. Fork ce dépôt.
 2. *Settings → Pages* → source : branche `main`, dossier `/ (root)`.
 3. Ouvre l'adresse donnée par GitHub, puis ajoute la page à l'écran d'accueil de ton téléphone (Safari : Partager → « Sur l'écran d'accueil » ; Chrome : ⋮ → « Ajouter à l'écran d'accueil »).
@@ -229,11 +266,11 @@ L'administrateur du serveur ne voit donc jamais ta clé secrète et ne peut pas 
 
 #### Cloudflare Pages (gratuit)
 1. Fork ce dépôt sur GitHub.
-2. Dans Cloudflare, crée un projet **Pages** relié à ton fork. Commande de build : *vide*. Dossier de sortie : `/`. Le dossier `functions/` et le fichier `_headers` (en-têtes de sécurité) sont pris en compte tout seuls.
+2. Publie-le sur Cloudflare Pages avec le workflow fourni : voir [Instance privée pour ton équipe](#instance-privée-pour-ton-équipe--cloudflare-pages--access-recommandé-gratuit). Le dossier `functions/` et le fichier `_headers` (en-têtes de sécurité) sont publiés avec l'appli.
 3. Crée un **espace de noms KV** (Storage → KV) et ajoute dans le projet une **liaison KV** nommée `OVERCLOCK`.
 4. Ajoute un **secret** `SYNC_TOKENS` : les identifiants serveur de chaque personne, séparés par des virgules.
 5. Conseillé : une règle **WAF → Rate limiting** sur `/api/sync` (par exemple 30 requêtes par minute et par IP).
-6. Redéploie, ajoute ton **domaine personnalisé**, puis dans l'appli : **Réglages → Synchronisation**, adresse `api/sync`, ta clé → **Activer**.
+6. Relance le workflow « Cloudflare Pages » (onglet Actions), puis dans l'appli : **Réglages → Synchronisation**, adresse `api/sync`, ta clé → **Activer**.
 
 #### Hébergement mutualisé PHP (OVHcloud, Gandi, o2switch, Infomaniak…)
 1. Prends une offre avec PHP 8, rattache ton domaine et active le **certificat SSL** gratuit.

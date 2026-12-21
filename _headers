@@ -7,3 +7,10 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+/download/overclock.apk
+  Content-Type: application/vnd.android.package-archive
+
+/download/*
+  Content-Disposition: attachment
+  Cache-Control: no-store
