@@ -158,7 +158,7 @@ Free, without the Play Store or the App Store.
 
 Optional check: each release also publishes `overclock-vX.Y.Z.apk.sha256`.
 
-**Bring your data from another instance**: in the old one, **Settings → Encrypted backup** (or Export JSON), send yourself the file, then in the Android app **Settings → Import**. Attached files (PDFs, photos) must be added again.
+**Bring your data from another instance**: in the old one, **Settings → Encrypted backup** (password-protected `.ocbak` file, **attached files included**: payslips, receipts, leave requests), send yourself the file, then in the Android app **Settings → Import**. The JSON export only holds your entries.
 
 **Permissions requested**: notifications; "all the time" location only if you turn on the office reminder; biometrics. No permanent camera access (the camera opens through the system), no contacts, no broad storage. Android's Google backup is turned off for Overclock: only the app's encrypted backup copies your data.
 
@@ -287,7 +287,7 @@ The PHP server blocks an IP for 15 minutes after 10 refused attempts.
 #### Your own VPS
 Follow "On your own server", install `php-fpm`, uncomment the PHP line in `deploy/Caddyfile` (or the PHP block in `deploy/nginx.conf`) and create `api/config.php` as above. The Docker image only serves the static app.
 
-**Keep your secret key safe**: without it, the server copy cannot be read (data on your devices is not affected). Attached files (PDFs, photos) stay on the device where you added them.
+**Keep your secret key safe**: without it, the server copy cannot be read (data on your devices is not affected). Attached files (PDFs, photos) are not synced: they stay on the device where you added them. To copy them to another device, use the encrypted backup.
 
 ## Security and privacy
 
@@ -321,7 +321,7 @@ With sync, your online space only holds a **blob encrypted** before sending: wit
 ## Backup
 
 Data is tied to the browser: if you clear its data or change device without sync, it does not follow.
-**Settings → Backup → Export (JSON)** regularly; importing restores your entries. Attached files are not included in the JSON export. Store exports like your payslips: they contain your salary.
+**Settings → Encrypted backup** regularly: a password-encrypted `.ocbak` file (PBKDF2 + AES-256-GCM) holding your entries **and attached files**, restorable on any device with **Import**. On Android, an automatic backup (without files) is made every day in Documents/Overclock. The JSON export is still available, unencrypted and without files: store it like a payslip.
 
 ## Code structure
 

@@ -1973,16 +1973,18 @@
   }
   async function importJSON(file) {
     if (!file) return;
-    if (file.size > 50 * 1024 * 1024) return toast('Fichier trop volumineux (50 Mo maximum)', true);
+    if (file.size > 300 * 1024 * 1024) return toast('Fichier trop volumineux (300 Mo maximum)', true);
     let o; try { o = JSON.parse(await file.text()); } catch (e) { return toast('Fichier JSON illisible', true); }
     if (o && o.format === 'overclock-backup') {
       const p = await askPass('Mot de passe de la sauvegarde', false); if (!p) return;
       toast('Déchiffrement…'); try { o = await decBackup(o, p); } catch (e) { return toast('Mot de passe incorrect ou fichier abîmé', true); }
     }
+    const files = o && o.files && typeof o.files === 'object' && !Array.isArray(o.files) ? o.files : null;
     o = cleanData(o);
     const cols = COLS;
-    const n = cols.reduce((s, c) => s + Object.keys(o[c] || {}).length, 0);
-    if (!(await ask('Importer ' + n + ' lignes depuis ce fichier ?', 'Importer'))) return;
+    const n = cols.reduce((s, c) => s + Object.keys(o[c] || {}).length, 0), nf = files ? Object.keys(files).length : 0;
+    if (!(await ask('Importer ' + n + ' lignes' + (nf ? ' et ' + nf + (nf > 1 ? ' fichiers' : ' fichier') : '') + ' depuis ce fichier ?', 'Importer'))) return;
+    if (nf) await restoreFiles(o.docs, files);
     let i = 0;
     for (const c of cols) for (const [id, v] of Object.entries(o[c] || {})) { await write(c, id, v); if (++i % 20 === 0) { setStatus('Import ' + i + '/' + n, ''); await new Promise(r => setTimeout(r, 400)); } }
     if (o.cfg) await write('config', 'main', o.cfg);
@@ -2213,9 +2215,37 @@
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
   }
-  async function encBackup(pass) {
+  // Fichiers joints (bulletins, factures, demandes de congé…) inclus dans la sauvegarde
+  const FILE_TYPES = /^(application\/pdf|image\/(jpeg|png|webp|heic))$/;
+  async function collectFiles() {
+    const out = {}; let total = 0;
+    for (const d of Object.values(S.docs || {})) {
+      if (!d || !d.asset || out[d.asset]) continue;
+      try { const b = await fetchAsset(d.asset); total += b.length; if (total > 200 * 1024 * 1024) break; out[d.asset] = { type: d.contentType || 'application/pdf', data: b64s(b) }; } catch (e) { }
+    }
+    return out;
+  }
+  // Recrée les fichiers sur cet appareil et renvoie les documents avec leurs nouveaux identifiants de fichier
+  async function restoreFiles(docs, files) {
+    if (!files || typeof files !== 'object' || !docs) return 0;
+    const as = await getAssets(); if (!as) return 0;
+    const done = {}; let n = 0;
+    for (const d of Object.values(docs)) {
+      const f = d && d.asset && Object.prototype.hasOwnProperty.call(files, d.asset) ? files[d.asset] : null;
+      if (!f || typeof f.data !== 'string' || !FILE_TYPES.test(f.type || '') || f.data.length > 34 * 1024 * 1024) continue;
+      if (!done[d.asset]) {
+        let exists = false; try { await fetchAsset(d.asset); exists = true; } catch (e) { }
+        if (exists) done[d.asset] = d.asset;
+        else { try { const r = await as.upload(new Blob([unb64s(f.data)], { type: f.type }), { type: f.type }); done[d.asset] = r.id; n++; setStatus('Fichiers ' + n, ''); } catch (e) { continue; } }
+      }
+      d.asset = done[d.asset];
+    }
+    return n;
+  }
+  async function encBackup(pass, withFiles) {
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passKey(pass, salt, 'encrypt'), new TextEncoder().encode(JSON.stringify(fullExport())));
+    const body = fullExport(); if (withFiles) { toast('Ajout des fichiers joints…'); body.files = await collectFiles(); }
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passKey(pass, salt, 'encrypt'), new TextEncoder().encode(JSON.stringify(body)));
     return JSON.stringify({ format: 'overclock-backup', v: 1, kdf: 'PBKDF2-SHA256', it: 600000, salt: b64s(salt), iv: b64s(iv), ct: b64s(new Uint8Array(ct)) });
   }
   async function decBackup(o, pass) {
@@ -2246,13 +2276,13 @@
     try {
       if (NAT) {
         if (!SECRETS.bkPass) { const p = await askPass('Mot de passe des sauvegardes', true); if (!p) return; SECRETS.bkPass = p; }
-        toast('Chiffrement…'); const data = await encBackup(SECRETS.bkPass), name = 'overclock-' + L.todayISO() + '.ocbak';
+        toast('Chiffrement…'); const data = await encBackup(SECRETS.bkPass, true), name = 'overclock-' + L.todayISO() + '-complet.ocbak';
         await NAT.backup(name, data, 7); SECRETS.bkAt = Date.now(); persist();
         await NAT.saveFile(name, 'application/octet-stream', b64s(new TextEncoder().encode(data)));
         render(); return;
       }
       const p = await askPass('Mot de passe de la sauvegarde', true); if (!p) return;
-      toast('Chiffrement…'); await offerFile('overclock-' + L.todayISO() + '.ocbak', await encBackup(p), 'application/octet-stream');
+      toast('Chiffrement…'); await offerFile('overclock-' + L.todayISO() + '.ocbak', await encBackup(p, true), 'application/octet-stream');
     } catch (e) { toast(e.message || String(e), true); }
   }
   async function backupPass() { const p = await askPass('Mot de passe des sauvegardes', true); if (!p) return; SECRETS.bkPass = p; SECRETS.bkAt = 0; persist(); toast('Mot de passe enregistré : sauvegarde automatique activée'); render(); }
@@ -2261,7 +2291,7 @@
     return '<section class="card"><div class="ct">Sauvegarde chiffrée</div><p class="small">Un fichier protégé par un mot de passe : illisible sans lui, restaurable sur n\'importe quel appareil avec « Importer ».</p>' +
       (NAT ? (has ? '<p class="small">' + esc('Automatique chaque jour dans Documents/Overclock, les 7 dernières sont gardées' + (last ? ' · dernière : ' + last : '')) + '</p>' : '<p class="small warn">Choisis un mot de passe pour activer la sauvegarde automatique.</p>') : '') +
       '<div class="btns">' + (NAT ? '<button class="btn" data-act="bkPass">' + (has ? 'Changer le mot de passe' : 'Choisir un mot de passe') + '</button>' : '') + '<button class="btn" data-act="bkNow">' + (NAT ? 'Sauvegarder et envoyer' : 'Télécharger une sauvegarde chiffrée') + '</button></div>' +
-      '<p class="small muted">' + (NAT ? 'Pour une copie hors du téléphone, « Sauvegarder et envoyer » propose Google Drive, ton e-mail, etc. ' : '') + 'Les fichiers joints (PDF, photos) ne sont pas inclus.</p></section>';
+      '<p class="small muted">' + (NAT ? 'Pour une copie hors du téléphone, « Sauvegarder et envoyer » propose Google Drive, ton e-mail, etc. ' : '') + (NAT ? 'La sauvegarde automatique contient tes saisies ; « Sauvegarder et envoyer » ajoute aussi les fichiers joints (bulletins, factures, demandes de congé).' : 'Elle contient tes saisies et les fichiers joints (bulletins, factures, demandes de congé).') + '</p></section>';
   }
   // Lien de téléchargement de l'appli Android, quand l'instance le propose (Cloudflare Pages)
   let apkVer = null;

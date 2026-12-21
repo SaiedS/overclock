@@ -158,7 +158,7 @@ Gratuit, sans passer par le Play Store ni l'App Store.
 
 Vérifier le fichier (facultatif) : chaque version publie aussi `overclock-vX.Y.Z.apk.sha256`.
 
-**Récupérer tes données d'une autre instance** : dans l'ancienne, **Réglages → Sauvegarde chiffrée** (ou Exporter JSON), envoie-toi le fichier, puis dans l'appli Android **Réglages → Importer**. Les fichiers joints (PDF, photos) se rajoutent à part.
+**Récupérer tes données d'une autre instance** : dans l'ancienne, **Réglages → Sauvegarde chiffrée** (fichier `.ocbak` protégé par mot de passe, **fichiers joints compris** : bulletins, factures, demandes de congé), envoie-toi le fichier, puis dans l'appli Android **Réglages → Importer**. L'export JSON, lui, ne contient que les saisies.
 
 **Autorisations demandées** : notifications ; position « Toujours » seulement si tu actives le rappel au bureau ; biométrie. Pas de caméra permanente (l'appareil photo s'ouvre via le système), pas de contacts, pas de stockage global. La sauvegarde Google d'Android est désactivée pour Overclock : seule la sauvegarde chiffrée de l'appli copie tes données.
 
@@ -287,7 +287,7 @@ Le serveur PHP bloque une IP pendant 15 minutes après 10 essais refusés.
 #### Ton propre VPS
 Suis « Sur ton propre serveur », installe `php-fpm`, décommente la ligne PHP de `deploy/Caddyfile` (ou le bloc PHP de `deploy/nginx.conf`) et crée `api/config.php` comme ci-dessus. L'image Docker ne sert que l'appli statique.
 
-**Garde ta clé secrète** : sans elle, la copie du serveur est illisible (les données sur tes appareils ne sont pas touchées). Les fichiers joints (PDF, photos) restent sur l'appareil où tu les as ajoutés.
+**Garde ta clé secrète** : sans elle, la copie du serveur est illisible (les données sur tes appareils ne sont pas touchées). Les fichiers joints (PDF, photos) ne sont pas synchronisés : ils restent sur l'appareil où tu les as ajoutés. Pour les copier sur un autre appareil, utilise la sauvegarde chiffrée.
 
 ## Sécurité et confidentialité
 
@@ -321,7 +321,7 @@ Avec la synchro, ton espace en ligne ne contient qu'un **bloc chiffré** avant l
 ## Sauvegarde
 
 Les données sont liées au navigateur : si tu vides ses données ou changes d'appareil sans synchro, elles ne suivent pas.
-**Réglages → Sauvegarde → Exporter (JSON)** régulièrement : l'import restaure les saisies. Les fichiers joints ne sont pas inclus dans l'export JSON. Range ces exports comme tes bulletins de paie : ils contiennent ton salaire.
+**Réglages → Sauvegarde chiffrée** régulièrement : un fichier `.ocbak` chiffré par mot de passe (PBKDF2 + AES-256-GCM) qui contient tes saisies **et tes fichiers joints**, restaurable sur n'importe quel appareil avec **Importer**. Sur Android, une sauvegarde automatique (sans les fichiers) est faite chaque jour dans Documents/Overclock. L'export JSON reste disponible, en clair et sans les fichiers : range-le comme un bulletin de paie.
 
 ## Structure du code
 
