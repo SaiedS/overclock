@@ -173,6 +173,10 @@ When a new version of Overclock is released:
 
 Simplest: turn on **sync** (step 10) or make an **encrypted backup** now and then (**Settings → Encrypted backup**).
 
+## Without Cloudflare Access, could someone see my data?
+
+No. The site only holds code: your data is **on your phone** and, with sync, **encrypted** with a key only you have. A visitor would only see an empty app. Cloudflare Access keeps the app itself private (nobody else uses it or even sees it exists). Details in the [README](README.en.md#who-can-see-my-data-do-i-need-a-login).
+
 ## Troubleshooting
 
 | Problem | Fix |

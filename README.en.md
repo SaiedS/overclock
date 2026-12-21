@@ -304,6 +304,20 @@ Overclock was reviewed against the **OWASP Top 10**; details in [SECURITY.md](SE
 
 To report a vulnerability: **Security → Report a vulnerability** on GitHub (no public issue).
 
+### Who can see my data? Do I need a login?
+
+**Your data is not on the site.** The site only serves the app's **code**. When opened, the app reads the data stored **on that person's device**. Someone opening your address sees an empty app (with the demo), never your hours or your salary.
+
+There is no classic account (username + password stored on a server), so nothing to steal on the server side. Protection relies on three layers:
+
+| What is protected | Protection | Equivalent of… |
+|---|---|---|
+| Access to the **site** | **Cloudflare Access**: code sent by email or Microsoft 365 account ([see above](#private-instance-for-your-team-cloudflare-pages--access-recommended-free)) | a login to enter the site |
+| The link between **your online data and your devices** | the **sync secret key**, the same on every device: only it can decrypt the data | an account whose password even the server doesn't know |
+| Your **phone** or computer | **app lock** (Face ID, fingerprint, PIN); on Android, **data encrypted** by the Keystore | the unlock code |
+
+With sync, your online space only holds a **blob encrypted** before sending: without your secret key, neither the host nor the server administrator can read it.
+
 ## Backup
 
 Data is tied to the browser: if you clear its data or change device without sync, it does not follow.

@@ -173,6 +173,10 @@ Quand une nouvelle version d'Overclock sort :
 
 Le plus simple : active la **synchro** (étape 10) ou fais une **sauvegarde chiffrée** de temps en temps (**Réglages → Sauvegarde chiffrée**).
 
+## Sans Cloudflare Access, quelqu'un verrait-il mes données ?
+
+Non. Le site ne contient que le code : tes données sont **dans ton téléphone**, et, avec la synchro, **chiffrées** par une clé que toi seul as. Un visiteur ne verrait qu'une appli vide. Cloudflare Access sert à garder l'appli elle-même privée (personne d'autre ne l'utilise ni ne voit qu'elle existe). Détails dans le [README](README.md#qui-peut-voir-mes-données--faut-il-un-login-).
+
 ## Dépannage
 
 | Problème | Solution |

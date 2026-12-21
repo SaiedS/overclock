@@ -304,6 +304,20 @@ Overclock a été audité selon l'**OWASP Top 10** ; le détail est dans [SECURI
 
 Pour signaler une faille : **Security → Report a vulnerability** sur GitHub (pas de ticket public).
 
+### Qui peut voir mes données ? Faut-il un login ?
+
+**Tes données ne sont pas sur le site.** Le site ne sert que le **code** de l'appli. Quand on l'ouvre, l'appli lit les données rangées **dans l'appareil** de la personne. Quelqu'un qui ouvre ton adresse voit donc une appli vide (avec la démo), jamais tes heures ni ton salaire.
+
+Il n'y a pas de compte classique (identifiant + mot de passe stockés sur un serveur), donc rien à voler côté serveur. La protection repose sur trois couches :
+
+| Ce qui est protégé | Protection | Équivalent de… |
+|---|---|---|
+| L'accès au **site** | **Cloudflare Access** : code reçu par e-mail ou compte Microsoft 365 ([voir plus haut](#instance-privée-pour-ton-équipe--cloudflare-pages--access-recommandé-gratuit)) | un login pour entrer sur le site |
+| Le lien entre **tes données en ligne et tes appareils** | la **clé secrète de synchro**, la même sur chaque appareil : elle seule déchiffre les données | un compte, mais dont même le serveur ne connaît pas le mot de passe |
+| Ton **téléphone** ou ton ordinateur | **verrouillage de l'appli** (Face ID, empreinte, code) ; sur Android, **données chiffrées** par le Keystore | le code de déverrouillage |
+
+Avec la synchro, ton espace en ligne ne contient qu'un **bloc chiffré** avant l'envoi : sans ta clé secrète, ni l'hébergeur ni l'administrateur du serveur ne peuvent le lire.
+
 ## Sauvegarde
 
 Les données sont liées au navigateur : si tu vides ses données ou changes d'appareil sans synchro, elles ne suivent pas.
