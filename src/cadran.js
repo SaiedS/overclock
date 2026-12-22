@@ -111,6 +111,9 @@ window.CADRAN = ctx => {
     "Vers la droite": "To the right",
     "Vers la gauche": "To the left",
     "Désactivé": "Off",
+    "Travail": "Work",
+    "Dépassement": "Extra time",
+    "Travail prévu": "Planned work",
     "Que s'est-il passé ?": "What happened?",
     "Raconte en une phrase": "Say it in one sentence",
     "2h sup hier, mise en prod": "2h overtime yesterday, release",
@@ -140,7 +143,7 @@ window.CADRAN = ctx => {
   });
   const T = s => (window.t ? window.t(s) : s);
   const E = s => esc(T(s));
-  const KEY = 'overclock-affichage', BAR = 'overclock-barre', SEEN = 'overclock-affichage-vu', SW = 'overclock-glisser';
+  const KEY = 'overclock-affichage', BAR = 'overclock-barre', SEEN = 'overclock-affichage-vu', SW = 'overclock-glisser-2';
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
   const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } };
   const mem = {};
@@ -193,12 +196,14 @@ window.CADRAN = ctx => {
     const arc = (a, b, cls) => { const len = Math.min(359.9, (b - a) / 2); if (len <= 0) return ''; const st = (a % 720) / 2; return '<circle class="' + cls + '" cx="156" cy="156" r="128" pathLength="360" stroke-dasharray="' + len.toFixed(2) + ' ' + (360 - len).toFixed(2) + '" stroke-dashoffset="' + (-st).toFixed(2) + '"/>'; };
     const live = c.st === 'work' || c.st === 'pause' || c.st === 'wc';
     let arcs = '', since = null, st = null, done = 0;
+    const segs = [], add1 = (t, a, b) => { if (b > a) segs.push([t, Math.round(a), Math.round(b)]); }; // [libellé, début, fin] en minutes, lus au survol
+    const arcI = (a, b, cls, t) => { if (b <= a) return ''; const i = segs.length; add1(t, a, b); return arc(a, b, cls).replace('<circle ', '<circle data-i="' + i + '" '); };
     const put1 = (s, a, b) => {
       if (b <= a) return;
       if (s === 'work' || (s === 'wc' && !wcOff)) {
         const lim = a + Math.max(0, exp - done); done += b - a; // au-delà de la journée attendue : en rouge
-        arcs += arc(a, Math.min(b, lim), 'kwork' + (s === 'wc' ? ' kwc' : '')) + (b > lim ? arc(Math.max(a, lim), b, 'kover') : '');
-      } else arcs += arc(a, b, 'kpause');
+        arcs += arcI(a, Math.min(b, lim), 'kwork' + (s === 'wc' ? ' kwc' : ''), s === 'wc' ? 'Pause WC' : 'Travail') + (b > lim ? arcI(Math.max(a, lim), b, 'kover', 'Dépassement') : '');
+      } else arcs += arcI(a, b, 'kpause', s === 'wc' ? 'Pause WC' : 'Pause');
     };
     for (const e of c.ev) { const x = L.toMin(e.t); if (st) put1(st, since, x); st = e.k === 'out' ? null : e.k === 'in' || e.k === 'back' ? 'work' : e.k; since = x; }
     if (st) put1(st, since, n);
@@ -208,8 +213,8 @@ window.CADRAN = ctx => {
     if (live || (c.st === 'none' && exp > 0)) {
       let a = live ? n : Math.max(n, L.toMin(h.arrivee)), left = rest;
       if (c.st === 'pause') a = Math.max(n, pB);
-      if (!noon && a < pB && pB > pA && left > 0) { const x = Math.max(0, Math.min(left, pA - a)); if (x) plan += arc(a, a + x, 'kplan'); left -= x; if (left > 0) a = Math.max(a, pB); else a += x; }
-      if (left > 0) { plan += arc(a, a + left, 'kplan'); a += left; }
+      if (!noon && a < pB && pB > pA && left > 0) { const x = Math.max(0, Math.min(left, pA - a)); if (x) { plan += arc(a, a + x, 'kplan'); add1('Travail prévu', a, a + x); } left -= x; if (left > 0) a = Math.max(a, pB); else a += x; }
+      if (left > 0) { plan += arc(a, a + left, 'kplan'); add1('Travail prévu', a, a + left); a += left; }
       end = a;
     }
     const cg = arr(S.conges).find(x => day >= x.from && day <= (x.to || x.from) && !x.demi), fer = L.ferie(day);
@@ -218,13 +223,40 @@ window.CADRAN = ctx => {
     else if (c.st === 'out') { const d = c.work - exp; top = T('Journée terminée'); sub = d ? ctx.sgn(d) + ' · ' + T('fini à') + ' ' + hh(c.last) : T('fini à') + ' ' + hh(c.last); }
     else { top = c.st === 'work' ? T('Au travail depuis') + ' ' + hh(c.since) : (c.st === 'wc' ? 'WC' : T('En pause')) + ' · ' + L.fmtMin(Math.max(0, n - L.toMin(c.since))); sub = rest > 0 ? T('départ à') + ' ' + hh(hm(end)) : c.work > exp ? ctx.sgn(c.work - exp) + ' ' + T('de dépassement') : T('journée faite'); }
     const lab = top + ', ' + big + ', ' + sub, hand = (n % 720) / 2;
-    return '<div class="kdial"><svg viewBox="0 0 312 312" role="img" aria-label="' + esc(lab) + '">' +
+    return '<div class="kdial" tabindex="0" data-segs="' + esc(JSON.stringify(segs)) + '"><svg viewBox="0 0 312 312" role="img" aria-label="' + esc(lab) + '">' +
       '<defs><mask id="kmask"><g fill="none" stroke="#fff" stroke-width="28">' + plan + '</g></mask></defs>' +
       '<circle class="kface" cx="156" cy="156" r="128"/><g class="kring" transform="rotate(-90 156 156)"><circle class="kpiste" cx="156" cy="156" r="128"/>' + arcs +
       '<g mask="url(#kmask)"><circle class="khatch" cx="156" cy="156" r="128" pathLength="360" stroke-dasharray="2 2.5"/></g></g>' +
       '<g transform="rotate(' + hand.toFixed(1) + ' 156 156)"><rect class="khand" x="153" y="6" width="6" height="44" rx="3"/></g>' +
       '<g class="knum"><text x="156" y="65">12</text><text x="251" y="161">3</text><text x="156" y="258">6</text><text x="61" y="161">9</text></g></svg>' +
       '<div class="kin"><span>' + esc(top) + '</span><b>' + esc(big) + '</b><span class="ks">' + esc(sub) + '</span></div></div>';
+  }
+  // Survol, toucher ou flèches du clavier : le centre du cadran décrit la portion visée
+  function dialInfo() {
+    const v = $('#view'); let pin = -1, cur1 = -1;
+    const read = el => { try { return JSON.parse(el.dataset.segs); } catch (e) { return []; } };
+    const at = (el, ev) => { // angle du pointeur → minute ; le cadran fait 12 h, on prend la portion la plus récente
+      const b = el.getBoundingClientRect(), x = (ev.clientX - b.left) / b.width * 312 - 156, y = (ev.clientY - b.top) / b.height * 312 - 156, R = Math.hypot(x, y);
+      if (R < 98 || R > 160) return -1;
+      const m = ((Math.atan2(x, -y) * 360 / Math.PI) + 720) % 720, S1 = read(el), inn = (s, t) => { for (const q of [m, m + 720, m + 1440]) if (q >= s[1] - t && q < s[2] + t) return true; return false; };
+      for (let i = S1.length - 1; i >= 0; i--) if (S1[i][2] - S1[i][1] < 12 && inn(S1[i], 4)) return i; // portions très courtes : un peu de marge
+      for (let i = S1.length - 1; i >= 0; i--) if (inn(S1[i], 0)) return i;
+      return -1;
+    };
+    const show = (el, i) => {
+      const box = el.querySelector('.kin'), s = read(el)[i]; if (!box) return;
+      if (!box.dataset.base) box.dataset.base = box.innerHTML;
+      cur1 = s ? i : -1; el.classList.toggle('kfocus', !!s);
+      el.querySelectorAll('[data-i]').forEach(c => c.classList.toggle('on', !!s && +c.dataset.i === i));
+      const html = s ? '<span>' + E(s[0]) + '</span><b>' + esc(L.fmtMin(s[2] - s[1])) + '</b><span class="ks">' + esc(hh(hm(s[1])) + ' → ' + hh(hm(s[2]))) + '</span>' : box.dataset.base;
+      if (box.dataset.now !== html) { box.dataset.now = html; box.innerHTML = html; }
+    };
+    const dialOf = ev => ev.target.closest && ev.target.closest('.kdial');
+    v.addEventListener('pointermove', ev => { if (ev.pointerType !== 'mouse') return; const el = dialOf(ev); if (el) { const i = at(el, ev); el.style.cursor = i >= 0 ? 'pointer' : ''; show(el, i >= 0 ? i : pin); } });
+    v.addEventListener('pointerout', ev => { if (ev.pointerType !== 'mouse') return; const el = dialOf(ev); if (el && !el.contains(ev.relatedTarget)) show(el, pin); });
+    v.addEventListener('click', ev => { const el = dialOf(ev), all = $('.kdial'); if (!el) { pin = -1; if (all && cur1 >= 0) show(all, -1); return; } const i = at(el, ev); pin = i === pin ? -1 : i; show(el, pin); });
+    v.addEventListener('keydown', ev => { const el = dialOf(ev); if (!el || !/^(ArrowLeft|ArrowRight|Escape)$/.test(ev.key)) return; ev.preventDefault(); const n = read(el).length; if (!n) return; pin = ev.key === 'Escape' ? -1 : ev.key === 'ArrowRight' ? (cur1 + 1) % n : (cur1 <= 0 ? n : cur1) - 1; show(el, pin); });
+    return { keep: () => { const el = $('.kdial'); if (el && pin >= 0) show(el, pin); else pin = -1; } }; // le cadran est redessiné chaque minute : la portion choisie reste affichée
   }
   function punch(day) {
     const c = ctx.ptCalc((S.pointage || {})[day], true), h = ctx.hor(), exp = ctx.dayExpected(day);
@@ -365,7 +397,7 @@ window.CADRAN = ctx => {
     const s = (act, items, v) => '<div class="seg">' + items.map(([k, l]) => '<button type="button" data-act="' + act + '" data-k="' + k + '" class="' + (v === k ? 'on' : '') + '">' + E(l) + '</button>').join('') + '</div>';
     return '<section class="card"><div class="ct">Affichage</div>' + s('kaff', [['cadran', 'Cadran (nouveau)'], ['classique', 'Classique (ancien)']], on() ? 'cadran' : 'classique') +
       (on() ? '<p class="small muted">' + E('Barre de menu sur téléphone') + '</p>' + s('kbarre', [['bas', 'En bas'], ['haut', 'En haut']], bar()) : '') +
-      '<p class="small muted">' + E('Glisser le doigt pour passer à la page suivante') + '</p>' + s('kglisse', [['droite', 'Vers la droite'], ['gauche', 'Vers la gauche'], ['non', 'Désactivé']], sens()) +
+      '<p class="small muted">' + E('Glisser le doigt pour passer à la page suivante') + '</p>' + s('kglisse', [['gauche', 'Vers la gauche'], ['droite', 'Vers la droite'], ['non', 'Désactivé']], sens()) +
       '<small class="muted">' + E('Change seulement la présentation, sur cet appareil. Tes données restent les mêmes dans les deux affichages.') + '</small></section>';
   }
 
@@ -450,7 +482,7 @@ window.CADRAN = ctx => {
   wide.addEventListener('change', () => { if (on() && !$('#sheet').open) ctx.render(); });
 
   // ---------- Glisser pour changer de page (deux affichages, tactile et pavé tactile) ----------
-  const sens = () => { const v = mem[SW] || get(SW, 'droite'); return v === 'gauche' || v === 'non' ? v : 'droite'; };
+  const sens = () => { const v = mem[SW] || get(SW, get('overclock-glisser', '') === 'non' ? 'non' : 'gauche'); return v === 'droite' || v === 'non' ? v : 'gauche'; }; // par défaut : doigt vers la gauche = page suivante
   const calm = window.matchMedia('(prefers-reduced-motion:reduce)');
   // Page voisine dans l'ordre du menu affiché ; pas de boucle aux extrémités, rien depuis les Réglages du Cadran
   function near(step) {
@@ -505,6 +537,7 @@ window.CADRAN = ctx => {
   })();
 
   // ---------- Branchement ----------
+  const DI = dialInfo();
   const VIEWS = {
     home: vJour, cal: () => seg(SEG.tmois) + calBody(), temps: () => seg(SEG.tmois) + ctx.vTemps(), list: () => seg(SEG.tmois) + ctx.vList(), cg: () => seg(SEG.tmois) + vConges(),
     mois: () => seg(SEG.tpaie) + vPaie(), stats: () => seg(SEG.tpaie) + ctx.vStats(), global: () => seg(SEG.tpaie) + ctx.vGlobal(),
@@ -519,6 +552,7 @@ window.CADRAN = ctx => {
     if (h1.textContent !== title) h1.textContent = title; h1.dataset.k = '1';
     bars.querySelectorAll('button').forEach(b => { const o = b.dataset.k === tab; b.classList.toggle('on', o); if (o) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     const c = cfg(), ini = ((c.prenom || '').trim().charAt(0) + (c.nom || '').trim().charAt(0)).toUpperCase(); av.textContent = ini || '⚙'; av.classList.toggle('on', tab === 'settings');
+    if (tab === 'home') Promise.resolve().then(DI.keep);
     const v = $('#view'); v.dataset.k = k; v.className = tab === 'home' && wide.matches ? 'kwidemain' : '';
     return VIEWS[k] || vJour;
   }
