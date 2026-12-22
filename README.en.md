@@ -252,6 +252,7 @@ Overclock opens with the **Dial** look. The previous one, **Classic**, is still 
 
 ### Pay and payslips
 - Gross salary history, monthly gross and net estimate (contributions, overtime reduction, transport, health insurance, withholding tax).
+- **Your company's templates**: import a template file so that expense reports and leave requests use your company's own forms. The file stays on the device. See [MODELES.md](MODELES.md) (in French).
 - **Payslip PDF import** (read in the browser, nothing is sent) and **calculated vs paid** comparison. Payslips are stored in Docs.
 
 ### Expenses and documents

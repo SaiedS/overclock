@@ -12,6 +12,9 @@
   if (lang !== 'fr' && lang !== 'en') lang = 'en';
 
   const EN = {
+    // Modèles d'entreprise
+    'Fichier trop volumineux': 'File too large',
+    "Modèles de mon entreprise": "My company's templates", "Sans modèle, l'appli crée des documents neutres. Si ton entreprise a ses propres formulaires, importe le fichier de modèles qu'on t'a donné : tes notes de frais et tes demandes de congé sortiront à son format.": "Without a template, the app creates neutral documents. If your company has its own forms, import the template file you were given: your expense reports and leave requests will use its format.", "Importer les modèles": "Import templates", "Remplacer les modèles": "Replace templates", "Revenir aux documents neutres": "Back to neutral documents", "Le fichier reste sur cet appareil, il n'est envoyé nulle part.": "The file stays on this device and is not sent anywhere.", "Modèles importés :": "Templates imported:", "Ce fichier de modèles n'est pas valide": "This template file is not valid", "Le PDF du modèle est illisible": "The template PDF cannot be read", "Retirer les modèles de cet appareil ? Tes données ne changent pas.": "Remove the templates from this device? Your data does not change.", "Documents neutres rétablis": "Neutral documents restored", "Fichier .ods": ".ods file", "note de frais (PDF et .ods)": "expense report (PDF and .ods)", "note de frais (PDF)": "expense report (PDF)", "demande de congé (PDF)": "leave request (PDF)",
     // Navigation
     'Accueil': 'Home', 'Saisies': 'Entries', 'Récap': 'Summary', 'Stats': 'Stats', 'Frais': 'Expenses', 'Docs': 'Docs', 'Calendrier': 'Calendar', 'Réglages': 'Settings',
     'Ajouter': 'Add', '+ Ajouter': '+ Add', 'Mois précédent': 'Previous month', 'Mois suivant': 'Next month', 'Chargement…': 'Loading…',

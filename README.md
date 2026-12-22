@@ -252,6 +252,7 @@ Overclock s'ouvre avec l'affichage **Cadran**. L'ancien, **Classique**, reste di
 
 ### Salaire et bulletins
 - Historique des salaires bruts, estimation du brut et du net du mois (cotisations, réduction sur les heures sup, transport, mutuelle, prélèvement à la source).
+- **Modèles de ton entreprise** : importe un fichier de modèles pour que tes notes de frais et demandes de congé sortent sur les formulaires de ton entreprise. Le fichier reste sur l'appareil. Voir [MODELES.md](MODELES.md).
 - **Import des bulletins PDF** (lu dans le navigateur, rien n'est envoyé) et comparaison **calculé vs payé**. Les bulletins sont rangés dans Docs.
 
 ### Notes de frais et documents

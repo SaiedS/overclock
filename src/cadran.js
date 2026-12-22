@@ -354,7 +354,7 @@ window.CADRAN = ctx => {
   }
 
   // ---------- Réglages : les cartes existantes, rangées en 4 groupes ----------
-  const GR = [['contrat', 'Contrat', ['Salaire', 'Convention', 'Heures sup', 'Astreinte', 'Congés', 'Estimation', 'Identité', 'Récap et mail']], ['rappels', 'Rappels', ['Pointage et rappels', 'Pointer', 'Lieu', 'Pointage selon', 'Bureau', 'Rappel']], ['donnees', 'Données', ['Données', 'Sauvegarde', 'Synchro', 'Bulletins', 'Verrou', 'Sécurité', 'Données de démonstration']], ['appli', 'Appli', ['Affichage', 'Langue', 'Aide', 'Appli', 'Application', 'Version']]];
+  const GR = [['contrat', 'Contrat', ['Salaire', 'Convention', 'Heures sup', 'Astreinte', 'Congés', 'Estimation', 'Identité', 'Récap et mail']], ['rappels', 'Rappels', ['Pointage et rappels', 'Pointer', 'Lieu', 'Pointage selon', 'Bureau', 'Rappel']], ['donnees', 'Données', ['Modèles', 'Données', 'Sauvegarde', 'Synchro', 'Bulletins', 'Verrou', 'Sécurité', 'Données de démonstration']], ['appli', 'Appli', ['Affichage', 'Langue', 'Aide', 'Appli', 'Application', 'Version']]];
   function vReglages() {
     const B = blocks(ctx.vSettings()), g = ui.setTab || 'contrat';
     const of = b => { let best = null, n = 0; for (const [k, , ts] of GR) for (const x of ts) if (b.title.startsWith(x) && x.length > n) { best = k; n = x.length; } return best || 'appli'; };

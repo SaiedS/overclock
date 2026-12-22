@@ -298,7 +298,7 @@
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
     const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + esc(k) + '" type="' + esc(type) + '"' + (step ? ' step="' + esc(step) + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
     return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' + (CAD ? CAD.affCard() : '') +
-      helpCard() + apkCard() + lockCard() + syncCard() + notifCard() + geoCard() + backupCard() + 
+      helpCard() + modCard() + apkCard() + lockCard() + syncCard() + notifCard() + geoCard() + backupCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
       sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + esc(i) + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + esc(i) + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + esc(i) + '" aria-label="Supprimer">×</button></div>').join('') +
       '<small class="muted">Chaque salaire s\'applique à partir de sa date. Taux horaire = brut ÷ 12 ÷ ' + esc(c.heuresMois) + ' h.</small></section>' +
@@ -514,7 +514,7 @@
   const trCsv = line => L.LANG === 'fr' ? line : line.split(';').map(c => /^".*"$/.test(c) ? '"' + t(c.slice(1, -1).replace(/""/g, '"')).replace(/"/g, '""') + '"' : t(c)).join(';');
   const b0 = (b, k) => b && b[k] !== undefined && b[k] !== '' ? +b[k] : null;
 
-  const FRAIS_ACTS = new Set(['bulDl', 'bulAll', 'ndfAdd', 'aboAdd', 'ndfOpen', 'ndfBack', 'lgAdd', 'lgEdit', 'lgFac', 'ndfPdf', 'ndfXlsx', 'ndfRem', 'ndfUnrem', 'ndfDel', 'docF', 'docOpen', 'docAdd']);
+  const FRAIS_ACTS = new Set(['bulDl', 'bulAll', 'ndfAdd', 'aboAdd', 'ndfOpen', 'ndfBack', 'lgAdd', 'lgEdit', 'lgFac', 'ndfPdf', 'ndfXlsx', 'ndfOds', 'ndfRem', 'ndfUnrem', 'ndfDel', 'docF', 'docOpen', 'docAdd']);
   // ================= Notes de frais, documents, demandes de congé =================
   const CAT = { client: 'Repas clientèle – prospection', mission: 'Frais de mission (repas interne, déplacement)', autre: 'Autres frais professionnels' };
   const CAT_S = { client: 'Repas client', mission: 'Mission', autre: 'Autres frais' };
@@ -595,6 +595,123 @@
   const getAssets = () => Promise.resolve(window.indexedDB ? localAssets : null);
   async function fetchAsset(id) { const r = await IDB.get(id); if (!r) throw new Error('Fichier introuvable sur cet appareil'); return new Uint8Array(r.data); }
 
+  // ---------- Modèles de documents d'une entreprise (facultatif) ----------
+  // Un fichier « overclock-modele » (JSON) apporte un fond PDF et la position des champs, et au besoin un tableur .ods à remplir.
+  // Il reste sur l'appareil (IndexedDB) : rien n'est envoyé, rien d'une entreprise n'est dans le code. Format : voir MODELES.md.
+  let MOD = null;
+  const MOD_KEY = 'modele-entreprise', B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+  const PG = [595.28, 841.89];
+  function cleanModele(o) {
+    const bad = m => { throw new Error(m || 'Ce fichier de modèles n\'est pas valide'); };
+    if (!o || o.format !== 'overclock-modele' || o.v !== 1) bad();
+    const num = (v, a, b, d) => typeof v === 'number' && isFinite(v) && v >= a && v <= b ? v : d;
+    const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+    const b64 = v => typeof v === 'string' && v.length < 12e6 && B64.test(v) ? v : bad();
+    const champ = f => ({ c: str(f && f.c, 20), x: num(f && f.x, 0, 600, 0), y: num(f && f.y, 0, 850, 0), size: num(f && f.size, 4, 40, 9), bold: !!(f && f.bold), droite: !!(f && f.droite), fond: !!(f && f.fond), maxW: num(f && f.maxW, 10, 600, 0) });
+    const champs = a => Array.isArray(a) ? a.slice(0, 60).map(champ) : [];
+    const encre = a => Array.isArray(a) && a.length === 3 ? a.map(v => num(v, 0, 1, 0)) : [.05, .1, .35];
+    const lignes = (o2, max) => { const r = {}; for (const k of ['client', 'mission', 'autre']) r[k] = (o2 && Array.isArray(o2[k]) ? o2[k] : []).slice(0, 60).map(v => num(v, 0, max, 0)).filter(Boolean); return r; };
+    const m = { format: 'overclock-modele', v: 1, nom: str(o.nom, 60) || 'Entreprise' };
+    if (o.ndf) {
+      m.ndf = { pdf: b64(o.ndf.pdf), encre: encre(o.ndf.encre), champs: champs(o.ndf.champs), colonnes: champs(o.ndf.colonnes), lignes: lignes(o.ndf.lignes, 850) };
+      if (o.ndf.ods) {
+        const od = o.ndf.ods, cellules = {}, colonnes = {};
+        for (const [k, v] of Object.entries(od.cellules || {}).slice(0, 200)) if (/^[A-Z]{1,2}\d{1,3}$/.test(k)) cellules[k] = str(v, 20);
+        for (const [k, v] of Object.entries(od.colonnes || {}).slice(0, 20)) if (/^[A-Z]{1,2}$/.test(k)) colonnes[k] = str(v, 20);
+        // Seules les parties utiles d'un .ods sont acceptées : ni macro, ni script, ni chemin qui sort du fichier
+        const fichiers = (Array.isArray(od.fichiers) ? od.fichiers : []).slice(0, 40).map(f => ({ n: str(f && f.n, 120), d: b64(f && f.d) })).filter(f => /^(META-INF\/manifest\.xml|meta\.xml|styles\.xml|settings\.xml|Pictures\/[\w-]+\.(png|jpe?g))$/.test(f.n));
+        const contenu = str(od.contenu, 3e6); if (!/^<\?xml/.test(contenu) || /<!DOCTYPE|<script:|<office:scripts>\s*<|xlink:href="(?!Pictures\/|\.\/Pictures\/)/i.test(contenu)) bad();
+        m.ndf.ods = { contenu, fichiers, cellules, colonnes, lignes: lignes(od.lignes, 999) };
+      }
+    }
+    if (o.conge) { const g = o.conge.signature || {}; m.conge = { pdf: b64(o.conge.pdf), encre: encre(o.conge.encre), champs: champs(o.conge.champs), signature: { x: num(g.x, 0, 600, 0), y: num(g.y, 0, 850, 0), w: num(g.w, 0, 600, 0), h: num(g.h, 0, 400, 0) } }; }
+    if (!m.ndf && !m.conge) bad();
+    return m;
+  }
+  async function loadModele() { try { const r = await IDB.get(MOD_KEY); MOD = r && r.modele ? cleanModele(r.modele) : null; } catch (e) { MOD = null; } if (MOD) scheduleRender(); }
+  async function saveModele(o) { const m = cleanModele(o); await modPage(m, 'ndf'); await modPage(m, 'conge'); await IDB.put(MOD_KEY, { modele: m }); MOD = m; }
+  // Page 1 du fond, recopiée comme une image vectorielle dans un PDF neuf : liens, formulaires et actions éventuels du modèle ne suivent pas
+  async function modPage(m, k) {
+    const z = m[k]; if (!z) return null;
+    const P = await lib('pdf'), doc = await P.PDFDocument.create();
+    let bg; try { [bg] = await doc.embedPdf(unb64s(z.pdf), [0]); } catch (e) { throw new Error('Le PDF du modèle est illisible'); }
+    const pg = doc.addPage(PG); pg.drawPage(bg, { x: 0, y: 0, width: PG[0], height: PG[1] });
+    const f = await doc.embedFont(P.StandardFonts.Helvetica), fb = await doc.embedFont(P.StandardFonts.HelveticaBold), ink = P.rgb(...z.encre);
+    const put = (h, v) => {
+      let s = String(v ?? ''), size = h.size; const fn = h.bold ? fb : f; if (!s) return;
+      if (h.maxW) { while (size > 5.5 && fn.widthOfTextAtSize(s, size) > h.maxW) size -= .25; while (s.length > 3 && fn.widthOfTextAtSize(s, size) > h.maxW) s = s.slice(0, -2) + '…'; }
+      const w = fn.widthOfTextAtSize(s, size), x = h.droite ? h.x - w : h.x, y = PG[1] - h.y + size * .22 + 1;
+      if (h.fond) pg.drawRectangle({ x: x - 1.5, y: y - size * .3, width: w + 3, height: size * 1.25, color: P.rgb(1, 1, 1) });
+      pg.drawText(s, { x, y, size, font: fn, color: ink });
+    };
+    return { P, doc, pg, f, put };
+  }
+  function modLignes(note, lignes) { // place chaque dépense sur une ligne libre de sa rubrique
+    const used = { client: 0, mission: 0, autre: 0 };
+    return (note.lignes || []).slice().sort((a, b) => a.date < b.date ? -1 : 1).map(l => {
+      const c = lignes[l.cat] ? l.cat : 'autre', pos = lignes[c][used[c]++];
+      if (pos == null) throw new Error('Trop de lignes « ' + CAT_S[c] + ' » pour le modèle (' + lignes[c].length + ' max) : crée une deuxième note.');
+      return [pos, l];
+    });
+  }
+  const court = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4) : '';
+  const MOD_COL = l => ({ date: dFr(l.date), nature: l.nature || '', montant: Math.round((+l.montant || 0) * 100) / 100, categorie: CAT_S[l.cat] || '' });
+  const modVals = n => { const c = cfg(), tot = Math.round(noteTotal(n) * 100) / 100, cli = (n.lignes || []).filter(l => l.cat === 'client').reduce((s, l) => s + (+l.montant || 0), 0); return { mois: moisNom(n.mois), annee: n.mois.slice(0, 4), nom: c.nom || '', prenom: c.prenom || '', entreprise: c.entreprise || '', date: dFr(n.date), dateCourte: court(n.date), total: tot, totalEuro: eur(tot) + ' €', totalClient: Math.round(cli * 100) / 100 }; };
+  const enTexte = v => typeof v === 'number' ? eur(v) : v;
+  async function modNdfPdf(note, withInvoices) {
+    const z = MOD.ndf, k = await modPage(MOD, 'ndf'), V = modVals(note), rows = modLignes(note, z.lignes);
+    for (const h of z.champs) k.put(h, enTexte(V[h.c]));
+    for (const [y, l] of rows) { const C = MOD_COL(l); for (const h of z.colonnes) k.put(Object.assign({}, h, { y }), enTexte(C[h.c])); }
+    if (withInvoices) await addInvoices(k, rows.map(r => r[1]));
+    return await k.doc.save();
+  }
+  async function modAbsencePdf(V, sigBytes) {
+    const z = MOD.conge, k = await modPage(MOD, 'conge'); for (const h of z.champs) k.put(h, V[h.c]);
+    const g = z.signature;
+    if (sigBytes && g.w && g.h) { const img = await k.doc.embedPng(sigBytes), s = Math.min(g.w / img.width, g.h / img.height); k.pg.drawImage(img, { x: g.x, y: PG[1] - g.y - g.h + (g.h - img.height * s) / 2, width: img.width * s, height: img.height * s }); }
+    return await k.doc.save();
+  }
+  // Tableur .ods : cellules @@T_B14@@ / @@V_B14@@ / @@P_B14@@ remplacées, puis archive ZIP sans compression
+  function modNdfOds(note) {
+    const z = MOD.ndf.ods, V = modVals(note), m = {}; let xml = z.contenu;
+    for (const [k, c] of Object.entries(z.cellules)) m[k] = V[c];
+    for (const [row, l] of modLignes(note, z.lignes)) { const C = MOD_COL(l); for (const [col, c] of Object.entries(z.colonnes)) m[col + row] = C[c]; }
+    const xesc = s => esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+    for (const k of new Set([...xml.matchAll(/@@T_([A-Z]{1,2}\d{1,3})@@/g)].map(x => x[1]))) {
+      const v = m[k], ty = v == null || v === '' ? '' : typeof v === 'number' ? 'float' : 'string', shown = ty ? enTexte(v) : '';
+      xml = xml.split(' office:value-type="@@T_' + k + '@@"').join(ty ? ' office:value-type="' + ty + '"' : '')
+        .split(' calcext:value-type="@@T_' + k + '@@"').join(ty ? ' calcext:value-type="' + ty + '"' : '')
+        .split(' office:value="@@V_' + k + '@@"').join(ty === 'float' ? ' office:value="' + v + '"' : '')
+        .split('<text:p>@@P_' + k + '@@</text:p>').join(shown ? '<text:p>' + xesc(shown) + '</text:p>' : '');
+    }
+    const te = new TextEncoder();
+    return zipStore([['mimetype', te.encode('application/vnd.oasis.opendocument.spreadsheet')], ['content.xml', te.encode(xml)]].concat(z.fichiers.map(f => [f.n, unb64s(f.d)])));
+  }
+  function zipStore(files) {
+    const crcT = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+    const crc = u => { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const parts = [], cen = []; let off = 0;
+    for (const [name, data] of files) {
+      const nm = new TextEncoder().encode(name), c = crc(data);
+      const head = (sig, extra) => { const b = new Uint8Array(extra ? 46 : 30), d = new DataView(b.buffer); let o = 0; const w2 = v => { d.setUint16(o, v, true); o += 2; }, w4 = v => { d.setUint32(o, v, true); o += 4; }; w4(sig); if (extra) w2(20); w2(20); w2(0); w2(0); w2(0); w2(0x5c21); w4(c); w4(data.length); w4(data.length); w2(nm.length); w2(0); if (extra) { w2(0); w2(0); w2(0); w4(0); w4(off); } return b; };
+      cen.push(head(0x02014b50, true), nm); const h = head(0x04034b50, false); parts.push(h, nm, data); off += h.length + nm.length + data.length;
+    }
+    const cs = cen.reduce((s, x) => s + x.length, 0), e = new Uint8Array(22), d = new DataView(e.buffer);
+    d.setUint32(0, 0x06054b50, true); d.setUint16(8, files.length, true); d.setUint16(10, files.length, true); d.setUint32(12, cs, true); d.setUint32(16, off, true);
+    const out = new Uint8Array(off + cs + 22); let o = 0; for (const x of parts.concat(cen, [e])) { out.set(x, o); o += x.length; } return out;
+  }
+  function modCard() {
+    const has = MOD ? [MOD.ndf ? 'note de frais (PDF' + (MOD.ndf.ods ? ' et .ods' : '') + ')' : '', MOD.conge ? 'demande de congé (PDF)' : ''].filter(Boolean).map(t).join(', ') : '';
+    return '<section class="card"><div class="ct">Modèles de mon entreprise</div>' +
+      (MOD ? '<p class="small"><span class="ok">✓ ' + esc(MOD.nom) + '</span> : ' + esc(has) + '</p>' : '<p class="small muted">Sans modèle, l\'appli crée des documents neutres. Si ton entreprise a ses propres formulaires, importe le fichier de modèles qu\'on t\'a donné : tes notes de frais et tes demandes de congé sortiront à son format.</p>') +
+      '<div class="btns"><label class="btn' + (MOD ? '' : ' pri') + '">' + (MOD ? 'Remplacer les modèles' : 'Importer les modèles') + '<input type="file" accept=".json,application/json,application/octet-stream" data-act="modImport" hidden></label>' + (MOD ? '<button class="btn" data-act="modDel">Revenir aux documents neutres</button>' : '') + '</div>' +
+      '<small class="muted">Le fichier reste sur cet appareil, il n\'est envoyé nulle part.</small></section>';
+  }
+  async function importModele(o) {
+    try { await saveModele(o); } catch (e) { toast(e.message || String(e), true); return; }
+    render(); toast(t('Modèles importés :') + ' ' + MOD.nom);
+  }
+
   // ---------- PDF génériques (sans modèle d'entreprise) ----------
   const A4 = [595.28, 841.89];
   async function pdfBase(title) {
@@ -611,7 +728,26 @@
     pg.drawLine({ start: { x: 40, y: 786 }, end: { x: 555, y: 786 }, thickness: 1.2, color: acc });
     return { P, doc, pg, f, fb, T, box, ink, mute, line, acc, soft };
   }
+  // Factures jointes à la suite de la note
+  async function addInvoices(k, ls) {
+    const { P, doc } = k;
+    for (const l of ls) {
+      const d = l.facture && S.docs[l.facture]; if (!d) continue;
+      const bytes = await fetchAsset(d.asset);
+      if ((d.contentType || '').includes('pdf')) {
+        const src = await P.PDFDocument.load(bytes, { ignoreEncryption: true });
+        (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
+      } else if (/image\/(png|jpeg)/.test(d.contentType || '')) {
+        const img = d.contentType.includes('png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+        const p2 = doc.addPage(A4); const m = 36, maxW = A4[0] - 2 * m, maxH = A4[1] - 2 * m - 20;
+        const s = Math.min(maxW / img.width, maxH / img.height, 1); const w = img.width * s, h = img.height * s;
+        p2.drawText(t('Justificatif : ') + (l.nature || '') + ' – ' + dFr(l.date) + ' – ' + eur(l.montant) + ' €', { x: m, y: A4[1] - m, size: 9, font: k.f });
+        p2.drawImage(img, { x: m + (maxW - w) / 2, y: m + (maxH - h) / 2, width: w, height: h });
+      }
+    }
+  }
   async function buildNdfPdf(note, withInvoices) {
+    if (MOD && MOD.ndf) return modNdfPdf(note, withInvoices);
     const c = cfg(), k = await pdfBase('NOTE DE FRAIS');
     const { P, doc, pg, T, box, soft, mute } = k;
     T('Mois : ' + moisNom(note.mois) + ' ' + note.mois.slice(0, 4), 555, 770, { align: 'right', size: 11 });
@@ -637,32 +773,24 @@
     // sous-totaux et total
     y -= 6;
     for (const cat of ['client', 'mission', 'autre']) { const s = ls.filter(l => (l.cat || 'autre') === cat).reduce((a, l) => a + (+l.montant || 0), 0); if (s) { T('Sous-total ' + t(CAT[cat]).toLowerCase(), 400, y, { size: 8.5, color: mute, align: 'right' }); T(eur(s) + ' €', 547, y, { size: 9, align: 'right' }); y -= 15; } }
-    y -= 6; box(330, y - 10, 225, 30, { fill: soft, border: k.acc });
+    y -= 14; box(330, y - 10, 225, 30, { fill: soft, border: k.acc });
     T('TOTAL À REMBOURSER', 342, y, { bold: true, size: 10 }); T(eur(noteTotal(note)) + ' €', 545, y, { bold: true, size: 13, align: 'right', color: k.acc });
     // signatures
     const yy = 70;
     box(40, yy, 250, 80); T('Signature du salarié', 50, yy + 66, { size: 8.5, color: mute });
     box(305, yy, 250, 80); T('Visa du responsable', 315, yy + 66, { size: 8.5, color: mute });
     T('Les justificatifs sont joints en annexe de ce document.', 40, 40, { size: 8, color: mute });
-    if (withInvoices) {
-      for (const l of ls) {
-        const d = l.facture && S.docs[l.facture]; if (!d) continue;
-        const bytes = await fetchAsset(d.asset);
-        if ((d.contentType || '').includes('pdf')) {
-          const src = await P.PDFDocument.load(bytes, { ignoreEncryption: true });
-          (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
-        } else if (/image\/(png|jpeg)/.test(d.contentType || '')) {
-          const img = d.contentType.includes('png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-          const p2 = doc.addPage(A4); const m = 36, maxW = A4[0] - 2 * m, maxH = A4[1] - 2 * m - 20;
-          const s = Math.min(maxW / img.width, maxH / img.height, 1); const w = img.width * s, h = img.height * s;
-          p2.drawText(t('Justificatif : ') + (l.nature || '') + ' – ' + dFr(l.date) + ' – ' + eur(l.montant) + ' €', { x: m, y: A4[1] - m, size: 9, font: k.f });
-          p2.drawImage(img, { x: m + (maxW - w) / 2, y: m + (maxH - h) / 2, width: w, height: h });
-        }
-      }
-    }
+    if (withInvoices) await addInvoices(k, ls);
     return await doc.save();
   }
   async function buildAbsencePdf(group, sigBytes) {
+    if (MOD && MOD.conge) {
+      const c = cfg(), cp = group.filter(x => x.kind === 'cp'), ex = group.filter(x => x.kind !== 'cp');
+      const du = list => { if (!list.length) return ['', '']; const fr = list.map(x => x.from).sort()[0], tt = list.map(x => x.to || x.from).sort().slice(-1)[0], one = list.length === 1 && list[0].demi && fr === tt; return [dFr(fr) + (one ? (list[0].demi === 'matin' ? ' matin' : ' ap.-midi') : ''), dFr(tt)]; };
+      const why = ex.length ? [...new Set(ex.map(x => (x.note || '').replace(/^Congé\s+/i, '').replace(/\s*\(.*\)\s*$/, '').trim()).filter(Boolean))].join(', ') || 'Événement familial' : '';
+      const [a, b] = du(cp), [e, f] = du(ex);
+      return modAbsencePdf({ nom: c.nom || '', prenom: c.prenom || '', entreprise: c.entreprise || '', cpDu: a, cpAu: b, exDu: e, exAu: f, motif: why.charAt(0).toUpperCase() + why.slice(1), date: dFr(L.todayISO()) }, sigBytes);
+    }
     const c = cfg(), k = await pdfBase('DEMANDE D\'ABSENCE');
     const { doc, pg, T, box, soft, mute, P } = k;
     box(40, 720, 515, 46, { fill: soft });
@@ -853,7 +981,7 @@
     html += '</section>';
     html += '<section class="card"><div class="ct">Imprimer et remettre</div>' +
       (miss ? '<p class="warn small">' + miss + ' dépense' + (miss > 1 ? 's' : '') + ' sans facture : ajoute-la ou coche « facture papier » avant de remettre la note.</p>' : '<p class="ok small">Toutes les factures sont là.</p>') +
-      '<div class="btns"><button class="btn pri" data-act="ndfPdf">PDF à imprimer</button><button class="btn" data-act="ndfXlsx">Fichier Excel</button>' + (n.pdf && S.docs[n.pdf] ? '<button class="btn" data-view="' + esc(n.pdf) + '">Copie archivée</button>' : '') + '</div>' +
+      '<div class="btns"><button class="btn pri" data-act="ndfPdf">PDF à imprimer</button><button class="btn" data-act="ndfXlsx">Fichier Excel</button>' + (MOD && MOD.ndf && MOD.ndf.ods ? '<button class="btn" data-act="ndfOds">Fichier .ods</button>' : '') + (n.pdf && S.docs[n.pdf] ? '<button class="btn" data-view="' + esc(n.pdf) + '">Copie archivée</button>' : '') + '</div>' +
       '<small class="muted">Le PDF contient la note de frais suivie des factures. Une copie est gardée dans Docs.</small>' +
       '<div class="btns" style="margin-top:12px">' + (rem ? '<button class="btn" data-act="ndfUnrem">Annuler la remise (' + esc(dFr(n.remise)) + ')</button>' : '<button class="btn pri" data-act="ndfRem">Remise à ' + esc(cfg().remiseA || 'la comptabilité') + ' aujourd\'hui</button>') + '</div>' +
       '<div class="btns" style="margin-top:12px"><button class="btn danger" data-act="ndfDel">Supprimer la note</button></div></section>';
@@ -981,6 +1109,7 @@
         } catch (e) { }
       }
       else if (a === 'ndfXlsx') { toast('Préparation du fichier Excel…'); await saveBytes(ndfName(n, 'xlsx'), await buildNdfXlsx(n), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); }
+      else if (a === 'ndfOds') { if (MOD && MOD.ndf && MOD.ndf.ods) await saveBytes(ndfName(n, 'ods'), modNdfOds(n), 'application/vnd.oasis.opendocument.spreadsheet'); }
       else if (a === 'ndfRem') {
         const miss = noteMissing(n);
         if (miss && !(await ask(miss + ' dépense' + (miss > 1 ? 's' : '') + ' sans facture. Marquer quand même la note comme remise ?', 'Marquer remise'))) return;
@@ -1579,6 +1708,7 @@
       if (FRAIS_ACTS.has(a)) { fraisAction(a, k, t); return; }
       if (POINT_ACTS.has(a)) { pointAction(a, k, t); return; }
       if (a === 'resetAll') { resetAll(); return; }
+      if (a === 'modDel') { ask('Retirer les modèles de cet appareil ? Tes données ne changent pas.', 'Retirer').then(async ok => { if (!ok) return; await IDB.del(MOD_KEY); MOD = null; render(); toast('Documents neutres rétablis'); }); return; }
       if (a === 'lang') { if (k !== L.LANG) I18N.setLang(k); return; }
       if (a === 'tuto') { openTuto(0); return; }
       if (a === 'syncOn' || a === 'syncNow' || a === 'syncOff' || a === 'syncGen' || a === 'syncShow') { syncAction(a); return; }
@@ -1608,6 +1738,7 @@
       if (t.dataset.abo) { const c0 = cfg(); const ab = Object.assign({}, (c0.abos || [])[0]); ab[t.dataset.abo] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? +t.value : t.value; saveCfg({ abos: [ab].concat((c0.abos || []).slice(1)) }); return; }
       if (t.dataset.act === 'listMonth') { ui.listMonth = t.value; render(); }
       else if (t.dataset.act === 'globalPer') { ui.globalPer = t.value; render(); }
+      else if (t.dataset.act === 'modImport') { const f = t.files[0]; t.value = ''; if (!f) return; if (f.size > 4e7) return toast('Fichier trop volumineux', true); f.text().then(x => { let o = null; try { o = JSON.parse(x); } catch (e) { } return importModele(o); }); }
       else if (t.dataset.act === 'import') { const f = t.files[0]; t.value = ''; importJSON(f); }
       else if (t.dataset.cfg) { const k = t.dataset.cfg; const val = t.type === 'number' ? +t.value : t.value; saveCfg({ [k]: val }); }
       else if (t.dataset.sal != null) { const c = cfg(); const s = (c.salaires || []).slice().sort((x, y) => x.from < y.from ? -1 : 1); s[+t.dataset.sal][t.dataset.f] = t.dataset.f === 'brut' ? +t.value : t.value; saveCfg({ salaires: s }); }
@@ -2074,16 +2205,19 @@
     if (!file) return;
     if (file.size > 300 * 1024 * 1024) return toast('Fichier trop volumineux (300 Mo maximum)', true);
     let o; try { o = JSON.parse(await file.text()); } catch (e) { return toast('Fichier JSON illisible', true); }
+    if (o && o.format === 'overclock-modele') return importModele(o);
     if (o && o.format === 'overclock-backup') {
       const p = await askPass('Mot de passe de la sauvegarde', false); if (!p) return;
       toast('Déchiffrement…'); try { o = await decBackup(o, p); } catch (e) { return toast('Mot de passe incorrect ou fichier abîmé', true); }
     }
     const files = o && o.files && typeof o.files === 'object' && !Array.isArray(o.files) ? o.files : null;
+    const mod = o && o.modele && o.modele.format === 'overclock-modele' ? o.modele : null;
     o = cleanData(o);
     const cols = COLS;
     const n = cols.reduce((s, c) => s + Object.keys(o[c] || {}).length, 0), nf = files ? Object.keys(files).length : 0;
     if (!(await ask('Importer ' + n + ' lignes' + (nf ? ' et ' + nf + (nf > 1 ? ' fichiers' : ' fichier') : '') + ' depuis ce fichier ?', 'Importer'))) return;
     if (nf) await restoreFiles(o.docs, files);
+    if (mod) await importModele(mod);
     let i = 0;
     for (const c of cols) for (const [id, v] of Object.entries(o[c] || {})) { await write(c, id, v); if (++i % 20 === 0) { setStatus('Import ' + i + '/' + n, ''); await new Promise(r => setTimeout(r, 400)); } }
     if (o.cfg) await write('config', 'main', o.cfg);
@@ -2118,9 +2252,10 @@
   async function resetAll() {
     if (!(await ask('Effacer toutes les données et fichiers de cette appli sur cet appareil ? Pense à exporter avant si besoin.', 'Tout effacer'))) return;
     if (syncOn()) { SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); toast('Synchronisation désactivée sur cet appareil'); }
+    const demo = !!cfg().demo; // en quittant la démo, on garde les modèles d'entreprise déjà importés
     const m = L.monthOf(L.todayISO()) + '-01';
     Object.assign(S, { entries: {}, conges: {}, planning: {}, bulletins: {}, primes: {}, ndf: {}, docs: {}, pointage: {}, cfg: Object.assign({}, DEFAULT_CFG, { entree: m, salaires: [{ from: m, brut: 36000 }] }) });
-    try { await IDB.clear(); } catch (e) { }
+    try { await IDB.clear(); if (demo && MOD) await IDB.put(MOD_KEY, { modele: MOD }); else MOD = null; } catch (e) { }
     persist(); ui.view = 'settings'; saveUI(); render();
     setStatus('Enregistré sur cet appareil', 'ok'); toast('Tout est effacé : commence par tes réglages');
     setTimeout(() => openQuick(), 400);
@@ -2343,7 +2478,7 @@
   }
   async function encBackup(pass, withFiles) {
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const body = fullExport(); if (withFiles) { toast('Ajout des fichiers joints…'); body.files = await collectFiles(); }
+    const body = fullExport(); if (withFiles) { toast('Ajout des fichiers joints…'); body.files = await collectFiles(); if (MOD) body.modele = MOD; }
     const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passKey(pass, salt, 'encrypt'), new TextEncoder().encode(JSON.stringify(body)));
     return JSON.stringify({ format: 'overclock-backup', v: 1, kdf: 'PBKDF2-SHA256', it: 600000, salt: b64s(salt), iv: b64s(iv), ct: b64s(new Uint8Array(ct)) });
   }
@@ -2431,6 +2566,7 @@
     render();
     if (!hadCache) loadDemo(false); else { S.mode = 'local'; render(); }
     setStatus(cfg().demo ? 'Données de démonstration' : 'Enregistré sur cet appareil', cfg().demo ? 'warn' : 'ok');
+    loadModele();
     if (syncOn()) { setStatus('Synchronisation…', 'ok'); syncPull(); }
     { let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { } if (!off && cfg().demo) setTimeout(() => { if (!$('#sheet').open) openTuto(0); }, 500); }
     readyRes(); urlAction();
