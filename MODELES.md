@@ -22,6 +22,7 @@ JSON, `format: "overclock-modele"`, `v: 1`. Les parties `ndf` et `conge` sont fa
     "champs": [{ "c": "nom", "x": 150, "y": 50, "size": 9 }],
     "colonnes": [{ "c": "date", "x": 35, "size": 7 }, { "c": "nature", "x": 90, "size": 7, "maxW": 150 }, { "c": "montant", "x": 350, "size": 7, "droite": true }],
     "lignes": { "client": [143, 159], "mission": [238, 254], "autre": [414] },
+    "signature": { "x": 355, "y": 681, "w": 92, "h": 35 },
     "ods": {
       "contenu": "<content.xml>", "fichiers": [{ "n": "styles.xml", "d": "<base64>" }],
       "cellules": { "D5": "nom" }, "colonnes": { "B": "date", "C": "nature", "G": "montant" },
@@ -37,6 +38,7 @@ JSON, `format: "overclock-modele"`, `v: 1`. Les parties `ndf` et `conge` sont fa
 
 - Positions en points (A4 = 595 × 842), **depuis le haut** ; `y` est le bas du texte. `droite` aligne à droite sur `x`, `fond` cache ce qu'il y a dessous, `maxW` réduit le texte trop long.
 - `lignes` (PDF) : la position `y` de chaque ligne disponible, par rubrique.
+- `signature` (facultatif) : cadre où placer la signature dessinée, réduite et centrée pour ne pas en sortir. Pour la note, elle est demandée à la création du PDF.
 - Champs de la note : `mois`, `annee`, `nom`, `prenom`, `entreprise`, `date`, `dateCourte`, `total`, `totalEuro`, `totalClient`. Colonnes : `date`, `nature`, `montant`, `categorie`.
 - Champs du congé : `nom`, `prenom`, `entreprise`, `cpDu`, `cpAu`, `exDu`, `exAu`, `motif`, `date`.
 - `ods` (facultatif) : dans `content.xml`, une cellule à remplir s'écrit `office:value-type="@@T_B14@@" office:value="@@V_B14@@"` avec `<text:p>@@P_B14@@</text:p>`.

@@ -611,9 +611,10 @@
     const champs = a => Array.isArray(a) ? a.slice(0, 60).map(champ) : [];
     const encre = a => Array.isArray(a) && a.length === 3 ? a.map(v => num(v, 0, 1, 0)) : [.05, .1, .35];
     const lignes = (o2, max) => { const r = {}; for (const k of ['client', 'mission', 'autre']) r[k] = (o2 && Array.isArray(o2[k]) ? o2[k] : []).slice(0, 60).map(v => num(v, 0, max, 0)).filter(Boolean); return r; };
+    const cadre = g => { g = g || {}; return { x: num(g.x, 0, 600, 0), y: num(g.y, 0, 850, 0), w: num(g.w, 0, 600, 0), h: num(g.h, 0, 400, 0) }; };
     const m = { format: 'overclock-modele', v: 1, nom: str(o.nom, 60) || 'Entreprise' };
     if (o.ndf) {
-      m.ndf = { pdf: b64(o.ndf.pdf), encre: encre(o.ndf.encre), champs: champs(o.ndf.champs), colonnes: champs(o.ndf.colonnes), lignes: lignes(o.ndf.lignes, 850) };
+      m.ndf = { pdf: b64(o.ndf.pdf), encre: encre(o.ndf.encre), champs: champs(o.ndf.champs), colonnes: champs(o.ndf.colonnes), lignes: lignes(o.ndf.lignes, 850), signature: cadre(o.ndf.signature) };
       if (o.ndf.ods) {
         const od = o.ndf.ods, cellules = {}, colonnes = {};
         for (const [k, v] of Object.entries(od.cellules || {}).slice(0, 200)) if (/^[A-Z]{1,2}\d{1,3}$/.test(k)) cellules[k] = str(v, 20);
@@ -624,7 +625,7 @@
         m.ndf.ods = { contenu, fichiers, cellules, colonnes, lignes: lignes(od.lignes, 999) };
       }
     }
-    if (o.conge) { const g = o.conge.signature || {}; m.conge = { pdf: b64(o.conge.pdf), encre: encre(o.conge.encre), champs: champs(o.conge.champs), signature: { x: num(g.x, 0, 600, 0), y: num(g.y, 0, 850, 0), w: num(g.w, 0, 600, 0), h: num(g.h, 0, 400, 0) } }; }
+    if (o.conge) m.conge = { pdf: b64(o.conge.pdf), encre: encre(o.conge.encre), champs: champs(o.conge.champs), signature: cadre(o.conge.signature) };
     if (!m.ndf && !m.conge) bad();
     return m;
   }
@@ -658,17 +659,23 @@
   const MOD_COL = l => ({ date: dFr(l.date), nature: l.nature || '', montant: Math.round((+l.montant || 0) * 100) / 100, categorie: CAT_S[l.cat] || '' });
   const modVals = n => { const c = cfg(), tot = Math.round(noteTotal(n) * 100) / 100, cli = (n.lignes || []).filter(l => l.cat === 'client').reduce((s, l) => s + (+l.montant || 0), 0); return { mois: moisNom(n.mois), annee: n.mois.slice(0, 4), nom: c.nom || '', prenom: c.prenom || '', entreprise: c.entreprise || '', date: dFr(n.date), dateCourte: court(n.date), total: tot, totalEuro: eur(tot) + ' €', totalClient: Math.round(cli * 100) / 100 }; };
   const enTexte = v => typeof v === 'number' ? eur(v) : v;
-  async function modNdfPdf(note, withInvoices) {
+  // Signature réduite et centrée dans son cadre (g : position depuis le haut), sans jamais en sortir
+  async function modSign(k, g, bytes) {
+    if (!bytes || !g || !g.w || !g.h) return;
+    const img = await k.doc.embedPng(bytes), s = Math.min(g.w / img.width, g.h / img.height), w = img.width * s, h = img.height * s;
+    k.pg.drawImage(img, { x: g.x + (g.w - w) / 2, y: PG[1] - g.y - g.h + (g.h - h) / 2, width: w, height: h });
+  }
+  async function modNdfPdf(note, withInvoices, sigBytes) {
     const z = MOD.ndf, k = await modPage(MOD, 'ndf'), V = modVals(note), rows = modLignes(note, z.lignes);
     for (const h of z.champs) k.put(h, enTexte(V[h.c]));
     for (const [y, l] of rows) { const C = MOD_COL(l); for (const h of z.colonnes) k.put(Object.assign({}, h, { y }), enTexte(C[h.c])); }
+    await modSign(k, z.signature, sigBytes);
     if (withInvoices) await addInvoices(k, rows.map(r => r[1]));
     return await k.doc.save();
   }
   async function modAbsencePdf(V, sigBytes) {
     const z = MOD.conge, k = await modPage(MOD, 'conge'); for (const h of z.champs) k.put(h, V[h.c]);
-    const g = z.signature;
-    if (sigBytes && g.w && g.h) { const img = await k.doc.embedPng(sigBytes), s = Math.min(g.w / img.width, g.h / img.height); k.pg.drawImage(img, { x: g.x, y: PG[1] - g.y - g.h + (g.h - img.height * s) / 2, width: img.width * s, height: img.height * s }); }
+    await modSign(k, z.signature, sigBytes);
     return await k.doc.save();
   }
   // Tableur .ods : cellules @@T_B14@@ / @@V_B14@@ / @@P_B14@@ remplacées, puis archive ZIP sans compression
@@ -746,8 +753,8 @@
       }
     }
   }
-  async function buildNdfPdf(note, withInvoices) {
-    if (MOD && MOD.ndf) return modNdfPdf(note, withInvoices);
+  async function buildNdfPdf(note, withInvoices, sigBytes) {
+    if (MOD && MOD.ndf) return modNdfPdf(note, withInvoices, sigBytes);
     const c = cfg(), k = await pdfBase('NOTE DE FRAIS');
     const { P, doc, pg, T, box, soft, mute } = k;
     T('Mois : ' + moisNom(note.mois) + ' ' + note.mois.slice(0, 4), 555, 770, { align: 'right', size: 11 });
@@ -779,6 +786,7 @@
     const yy = 70;
     box(40, yy, 250, 80); T('Signature du salarié', 50, yy + 66, { size: 8.5, color: mute });
     box(305, yy, 250, 80); T('Visa du responsable', 315, yy + 66, { size: 8.5, color: mute });
+    if (sigBytes) { const img = await doc.embedPng(sigBytes), W = 230, H = 48, r = Math.min(W / img.width, H / img.height); pg.drawImage(img, { x: 50 + (W - img.width * r) / 2, y: yy + 8 + (H - img.height * r) / 2, width: img.width * r, height: img.height * r }); }
     T('Les justificatifs sont joints en annexe de ce document.', 40, 40, { size: 8, color: mute });
     if (withInvoices) await addInvoices(k, ls);
     return await doc.save();
@@ -879,8 +887,9 @@
   }
 
   // ---------- Signature ----------
-  function sigPad(onDone) {
-    const f = openSheet('Signer la demande', '<div class="sigwrap"><canvas id="sigc"></canvas><span class="sigline"></span></div><div class="btns"><button type="button" class="btn sm" id="sigClr">Effacer</button><button type="button" class="btn sm" id="sigNo">Générer sans signature</button></div><small class="muted">Signe avec le doigt dans le cadre. La signature est placée dans la case « Signature du demandeur » et n\'est pas conservée.</small>',
+  function sigPad(onDone, o) {
+    o = o || { titre: 'Signer la demande', aide: 'Signe avec le doigt dans le cadre. La signature est placée dans la case « Signature du demandeur » et n\'est pas conservée.' };
+    const f = openSheet(o.titre, '<div class="sigwrap"><canvas id="sigc"></canvas><span class="sigline"></span></div><div class="btns"><button type="button" class="btn sm" id="sigClr">Effacer</button><button type="button" class="btn sm" id="sigNo">Générer sans signature</button></div><small class="muted">' + esc(o.aide) + '</small>',
       async () => {
         if (!drawn) { toast('Signe dans le cadre, ou choisis « sans signature »', true); return false; }
         const ctx = cv.getContext('2d'), d = ctx.getImageData(0, 0, cv.width, cv.height).data;
@@ -1093,8 +1102,9 @@
         await write('ndf', id, note); toast('Facture ajoutée');
       }
       else if (a === 'ndfPdf') {
+        const gen = async sig => { try {
         toast('Préparation du PDF…');
-        const bytes = await buildNdfPdf(n, true);
+        const bytes = await buildNdfPdf(n, true, sig);
         openViewer({ bytes, contentType: 'application/pdf', title: 'Note de frais ' + moisNom(n.mois).toLowerCase() + ' ' + n.mois.slice(0, 4), fileName: ndfName(n, 'pdf') });
         try { // copie archivée dans Docs
           const as = await getAssets();
@@ -1107,6 +1117,9 @@
             if (n.pdf !== did) await write('ndf', id, Object.assign({}, S.ndf[id], { pdf: did }));
           }
         } catch (e) { }
+        } catch (e) { toast(e.message || String(e), true); } };
+        if (MOD && MOD.ndf && !MOD.ndf.signature.w) await gen(null); // modèle sans case de signature
+        else sigPad(gen, { titre: 'Signer la note de frais', aide: 'Signe avec le doigt dans le cadre. La signature est placée dans la case de signature du salarié et n\'est pas conservée à part.' });
       }
       else if (a === 'ndfXlsx') { toast('Préparation du fichier Excel…'); await saveBytes(ndfName(n, 'xlsx'), await buildNdfXlsx(n), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); }
       else if (a === 'ndfOds') { if (MOD && MOD.ndf && MOD.ndf.ods) await saveBytes(ndfName(n, 'ods'), modNdfOds(n), 'application/vnd.oasis.opendocument.spreadsheet'); }
