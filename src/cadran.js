@@ -144,8 +144,10 @@ window.CADRAN = ctx => {
   const T = s => (window.t ? window.t(s) : s);
   const E = s => esc(T(s));
   const KEY = 'overclock-affichage', BAR = 'overclock-barre', SEEN = 'overclock-affichage-vu', SW = 'overclock-glisser-2';
-  const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
-  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } };
+  // Une appli hôte peut fournir pref/savePref si la mémoire locale n'y est pas durable ; gardé séparément pour téléphone et ordinateur
+  const dev = k => (window.matchMedia('(pointer:coarse)').matches ? 'tel:' : 'ordi:') + k;
+  const get = (k, d) => { let v = null; try { v = localStorage.getItem(k); } catch (e) { } return v || (ctx.pref && ctx.pref(dev(k))) || d; };
+  const put = (k, v) => { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { } if (ctx.savePref) ctx.savePref(dev(k), v); };
   const mem = {};
   const on = () => (mem[KEY] || get(KEY, 'cadran')) !== 'classique';
   const bar = () => mem[BAR] || get(BAR, ctx.barre || 'bas');
@@ -296,7 +298,7 @@ window.CADRAN = ctx => {
     return card('À faire', it.length ? '<span class="ctr"><span>' + it.length + '</span></span>' : '', it.length ? it.join('') : '<p class="muted">' + E('Tout est à jour.') + '</p>');
   }
   function news() {
-    if (get(SEEN, '') || mem[SEEN] || cfg().demo) return '';
+    if (ctx.connu || get(SEEN, '') || mem[SEEN] || cfg().demo) return '';
     return card('Nouvel affichage', '', '<p class="small">' + E('Tes données n\'ont pas changé. Tu peux revenir à l\'ancien affichage à tout moment : bouton rond en haut à droite, puis Appli.') + '</p><div class="btns">' + btn('J\'ai compris', 'kseen', null, 'pri sm') + btn('Revenir à l\'ancien', 'kaff', 'classique', 'sm') + '</div>', 'sug');
   }
 
