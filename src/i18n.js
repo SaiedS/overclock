@@ -389,12 +389,13 @@
     new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') apply(m.target); else m.addedNodes.forEach(apply); } })
       .observe(document.body, { childList: true, subtree: true, characterData: true });
   }
+  function add(d) { for (const k of Object.keys(d)) if (!Object.prototype.hasOwnProperty.call(DICTS.en.EN, k)) DICTS.en.EN[k] = d[k]; cache.clear(); }
   function setLang(l) { try { localStorage.setItem(KEY, l); } catch (e) { } location.reload(); }
   // Wrap the native dialogs too (used for a few confirmations)
   const _confirm = window.confirm.bind(window), _alert = window.alert.bind(window);
   window.confirm = m => _confirm(t(m)); window.alert = m => _alert(t(m));
 
-  window.I18N = { get lang() { return lang; }, t, apply, start, setLang };
+  window.I18N = { get lang() { return lang; }, t, apply, start, setLang, add };
   window.t = t;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

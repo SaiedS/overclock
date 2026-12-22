@@ -81,6 +81,7 @@
   }
   let rq = 0; function scheduleRender() { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; if (!$('#sheet').open) render(); else pendingRender = true; }); }
   let pendingRender = false;
+  let CAD = null; // affichage « Cadran » (cadran.js), branché au démarrage
 
   // ---------- Toast ----------
   let tt; function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(tt); tt = setTimeout(() => t.className = '', 2600); }
@@ -112,7 +113,8 @@
     const v = $('#view');
     const empty = !Object.keys(S.entries).length && !Object.keys(S.conges).length && !Object.keys(S.planning).length;
     if (S.mode === 'init' && empty) { v.innerHTML = '<div class="loading">Chargement…</div>'; return; }
-    const R = { home: vHome, list: vList, recap: vRecap, stats: vStats, frais: vFrais, docs: vDocs, cal: vCal, settings: vSettings }[ui.view] || vHome;
+    const kv = CAD && CAD.view();
+    const R = kv || { home: vHome, list: vList, recap: vRecap, stats: vStats, frais: vFrais, docs: vDocs, cal: vCal, settings: vSettings }[ui.view] || vHome;
     pendingCharts = [];
     v.innerHTML = R(); bindView();
     if (ui.view === 'stats') { drawCharts(); chartRO.disconnect(); chartRO.observe(v); }
@@ -248,7 +250,7 @@
     const pers = [...new Set(months.map(L.periodOf))];
     const sel = ui.globalPer;
     const shown = months.filter(m => sel === 'all' || L.periodOf(m) === +sel).reverse();
-    const cpAll = L.cpLedger(d.conges, c, end, true);
+    const cpAll = L.cpLedger(d.conges, c, L.monthOf(L.todayISO()), true);
     let T = { h25: 0, h50: 0, eur: 0, pc: 0, pp: 0, b25: 0, b50: 0, cp: 0, ne: 0, nr: 0 };
     let rows = '';
     for (const m of shown) {
@@ -295,7 +297,7 @@
     const c = cfg();
     const sal = (c.salaires || []).slice().sort((a, b) => a.from < b.from ? -1 : 1);
     const f = (k, lab, type, step, help) => '<label class="fld"><span>' + lab + '</span><input data-cfg="' + esc(k) + '" type="' + esc(type) + '"' + (step ? ' step="' + esc(step) + '"' : '') + ' value="' + esc(c[k]) + '">' + (help ? '<small>' + help + '</small>' : '') + '</label>';
-    return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' +
+    return '<section class="card"><div class="ct">Langue / Language</div><div class="seg lang"><button type="button" data-act="lang" data-k="fr" class="' + (L.LANG === 'fr' ? 'on' : '') + '">Français</button><button type="button" data-act="lang" data-k="en" class="' + (L.LANG === 'en' ? 'on' : '') + '">English</button></div></section>' + (CAD ? CAD.affCard() : '') +
       helpCard() + apkCard() + lockCard() + syncCard() + notifCard() + geoCard() + backupCard() + 
       '<section class="card"><div class="ct">Salaire brut annuel <button class="btn sm" data-act="addSal">+ Ajouter</button></div>' +
       sal.map((s, i) => '<div class="salr"><input type="date" data-sal="' + esc(i) + '" data-f="from" value="' + esc(s.from) + '"><input type="number" step="100" data-sal="' + esc(i) + '" data-f="brut" value="' + esc(s.brut) + '"><span>€</span><button class="x" data-act="delSal" data-k="' + esc(i) + '" aria-label="Supprimer">×</button></div>').join('') +
@@ -1573,6 +1575,7 @@
       const t = ev.target.closest('[data-act],[data-edit]'); if (!t) return;
       if (t.dataset.edit) return openEdit(t.dataset.edit, t.dataset.id);
       const a = t.dataset.act, k = t.dataset.k;
+      if (CAD && CAD.action(a, k)) return;
       if (FRAIS_ACTS.has(a)) { fraisAction(a, k, t); return; }
       if (POINT_ACTS.has(a)) { pointAction(a, k, t); return; }
       if (a === 'resetAll') { resetAll(); return; }
@@ -1702,7 +1705,7 @@
       fld('Date', '<input type="date" name="date" required value="' + esc(e.date) + '">') +
       '<div class="fld"><span>Plages horaires</span><div class="plwrap">' + plagesHTML(e.plages) + '</div><small id="calcd"></small></div>' +
       fld('Durée retenue', '<input name="duree" inputmode="text" placeholder="ex. 1h, 1h30, 2" value="' + esc(durStr(e.duree)) + '">', 'C\'est cette durée qui compte. Par défaut : la durée des plages.') +
-      '<div class="quick"><button type="button" class="chip" data-q="exact">Durée exacte</button><button type="button" class="chip" data-q="down">Heure inférieure</button><button type="button" class="chip" data-q="up">Heure entamée</button></div>' +
+      '<div class="preview" id="hsprev"></div><div class="quick"><button type="button" class="chip" data-q="exact">Durée exacte</button><button type="button" class="chip" data-q="down">Heure inférieure</button><button type="button" class="chip" data-q="up">Heure entamée</button></div>' +
       fld('Autorisée par ton employeur ?', '<select name="autorise">' + [['', 'À confirmer'], ['oui', 'Oui, demandée ou autorisée'], ['non', 'Non']].map(([v, l]) => '<option value="' + esc(v) + '"' + ((e.autorise ?? (id ? 'oui' : '')) === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>', HS_AUTH_HELP) +
       fld('Description', '<textarea name="desc" rows="3">' + esc(e.desc) + '</textarea>') +
       fld('Mois de paie', '<input type="month" name="paie" value="' + esc(e.paie || L.monthOf(e.date)) + '">', 'Change-le si la ligne doit partir sur un autre récap.'),
@@ -1716,9 +1719,18 @@
       }, id ? () => write('entries', id, null) : null);
     let durTouched = !!id;
     f.elements.duree.addEventListener('input', () => durTouched = true);
-    const upd = () => { const m = L.plagesMin(readPlages(f)); $('#calcd').textContent = m ? 'Durée des plages : ' + L.fmtMin(m) : ''; if (!durTouched && m) f.elements.duree.value = durStr(m); };
+    const upd = () => { const m = L.plagesMin(readPlages(f)); $('#calcd').textContent = m ? 'Durée des plages : ' + L.fmtMin(m) : ''; if (!durTouched && m) f.elements.duree.value = durStr(m); gain(); };
+    // Gain brut : récap du mois avec cette ligne, moins le récap sans elle
+    const gain = () => {
+      const du = parseDur(fv(f, 'duree')), dt = fv(f, 'date'), pm = fv(f, 'paie') || L.monthOf(dt || L.todayISO()), box = f.querySelector('#hsprev');
+      if (!du || !dt) return box.textContent = '';
+      const d0 = data(), rest = d0.entries.filter(x => x.id !== id), one = { id: id || 'zz-apercu', type: 'hs', date: dt, plages: readPlages(f), duree: du, paie: pm };
+      const g = L.monthRecap(pm, Object.assign({}, d0, { entries: rest.concat([one]) })).montantHS - L.monthRecap(pm, Object.assign({}, d0, { entries: rest })).montantHS;
+      box.textContent = t('Gain estimé :') + ' ' + L.fmtEur(g) + ' ' + t('brut');
+    };
+    f.addEventListener('input', gain); f.addEventListener('change', gain);
     wirePlages(f, upd); paieAuto(f); upd();
-    f.querySelector('.quick').onclick = ev => { const q = ev.target.dataset.q; if (!q) return; const m = L.plagesMin(readPlages(f)); if (!m) return; durTouched = true; f.elements.duree.value = durStr(q === 'exact' ? m : q === 'down' ? Math.max(60, Math.floor(m / 60) * 60) : Math.ceil(m / 60) * 60); };
+    f.querySelector('.quick').onclick = ev => { const q = ev.target.dataset.q; if (!q) return; const m = L.plagesMin(readPlages(f)); if (!m) return; durTouched = true; f.elements.duree.value = durStr(q === 'exact' ? m : q === 'down' ? Math.max(60, Math.floor(m / 60) * 60) : Math.ceil(m / 60) * 60); gain(); };
   }
 
   function formAst(id, e) {
@@ -2404,6 +2416,7 @@
   }
 
   // ---------- Démarrage ----------
+  if (window.CADRAN) CAD = window.CADRAN({ L, S, ui, esc, arr, cfg, saveUI, render, toast, hor, ptCalc, dayBal, dayExpected, balances, reminders, sgn, PT_LBL, noteMissing, abosDus, dFr, derived, netFor, autresFor, primesOf, bulDoc, stat, rowHTML, vHome, vCal, vList, vTemps, vMonth, vGlobal, vStats, vFrais, vDocs, vSettings, openSheet, closeSheet, formHS, formAst, formConge, formPlan, formPrime, formLigne, openBulletin, addDoc, ptEdit, openPaste, rl });
   document.querySelector('nav').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; ui.view = b.dataset.v; saveUI(); render(); $('#view').scrollTop = 0; };
   $('#fab').onclick = () => {
     openSheet('Ajouter', '<div class="pick"><button type="button" data-k="hs"><b>Heure sup</b><small>Date, plages, durée retenue</small></button><button type="button" data-k="ast"><b>Astreinte</b><small>Intervention, heure entamée comptée</small></button><button type="button" data-k="cg"><b>Congé</b><small>Journée, demi-journée, période</small></button><button type="button" data-k="pl"><b>Semaine d\'astreinte</b><small>Qui a le téléphone</small></button><button type="button" data-k="pr"><b>Prime exceptionnelle</b><small>Prime de fin d\'année, ancienneté…</small></button></div>', () => false);

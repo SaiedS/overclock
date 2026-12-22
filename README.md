@@ -15,7 +15,7 @@ Elle est faite pour être partagée entre collègues : une seule instance peut s
 - Pensée pour le téléphone, utilisable sur ordinateur, thème clair et sombre.
 - Livrée avec des **données de démonstration fictives**, une **visite guidée** et un **assistant de démarrage**.
 
-| Accueil | Récap du mois | Statistiques | Notes de frais |
+| Jour | Paie du mois | Statistiques | Notes de frais |
 |---|---|---|---|
 | ![Accueil](docs/fr/home.png) | ![Récap](docs/fr/summary.png) | ![Stats](docs/fr/stats.png) | ![Frais](docs/fr/expenses.png) |
 
@@ -197,12 +197,29 @@ Dans un fork, la compilation Android est désactivée par défaut : crée la var
 
 ## Fonctionnalités
 
+### Deux affichages, les mêmes données
+Overclock s'ouvre avec l'affichage **Cadran**. L'ancien, **Classique**, reste disponible : **bouton rond en haut à droite → Appli → Affichage** (ou **Réglages → Affichage** depuis le classique). Le choix est propre à chaque appareil et ne touche à aucune donnée.
+
+| Onglet du Cadran | Ce qu'il contient | Dans le classique |
+|---|---|---|
+| **Jour** | cadran de la journée, pointage, dépassements à classer, semaine, choses à faire | Accueil |
+| **Mois** | Calendrier, Heures, Saisies, Congés | Calendrier, Récap → Temps de travail, Saisies |
+| **Paie** | Ce mois, Stats, Historique | Récap → Par mois, Stats, Récap → Global |
+| **Papiers** | Notes de frais, Documents | Frais, Docs |
+| **+** | une phrase (« 2h sup hier soir, mise en prod ») ou un geste | bouton + |
+
+| Calendrier | Ajouter en une phrase | Affichage classique |
+|---|---|---|
+| ![Calendrier](docs/fr/calendar.png) | ![Ajouter](docs/fr/add.png) | ![Classique](docs/fr/classic.png) |
+
+![Sur ordinateur](docs/fr/desktop.png)
+
 ### Pointage et solde d'heures
 - Arrivée, pause, pause WC, reprise et départ en un geste, avec un compteur en direct sur l'accueil.
 - Chaque jour pointé compte **travaillé − attendu** (7 h par défaut, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les congés).
 - Le **solde global** se lit ainsi : *jours en plus* − *jours en moins*. Dans l'exemple ci-dessous : +3 h 07 de journées longues, −20 min de journées courtes, soit **+2 h 47**. Les pauses WC comptent comme du temps de travail (option pour les déduire dans Réglages → Pointage et rappels). Dès **1 minute** de dépassement, l'appli te demande quoi en faire ; tant que tu n'as pas choisi, ce temps est déjà inclus dans le solde. Les retards comptent directement.
 - Pour chaque journée qui dépasse, tu choisis : **heure sup** (payée, elle sort du solde), **temps de travail** (reste dans le solde et rattrape les jours plus courts) ou **ignorer** (non compté).
-- Résumé **par jour, par semaine et par mois** dans Récap → Temps de travail.
+- Résumé **par jour, par semaine et par mois** dans Mois → Heures (classique : Récap → Temps de travail).
 
 | Temps de travail | Choix pour une journée | Heure sup : accord de l'employeur |
 |---|---|---|
@@ -329,6 +346,9 @@ Les données sont liées au navigateur : si tu vides ses données ou changes d'a
 ```
 index.html         page unique (avec sa politique de sécurité)
 src/styles.css     styles (thème clair / sombre automatique)
+src/cadran.js      affichage Cadran (présentation seulement, aucun calcul)
+src/cadran.css     styles du Cadran
+src/fonts/         police Archivo (licence OFL)
 src/i18n.js        traductions français / anglais
 src/logic.js       calculs : conventions, majorations, jours fériés, congés, prime, net
 src/demo.js        données de démonstration fictives

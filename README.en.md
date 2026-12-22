@@ -15,7 +15,7 @@ It is built to be shared between colleagues: one instance can serve a whole team
 - Made for phones, works on desktop, light and dark themes.
 - Ships with **fictional demo data**, a **guided tour** and a **setup assistant**.
 
-| Home | Monthly summary | Statistics | Expenses |
+| Day | Monthly pay | Statistics | Expenses |
 |---|---|---|---|
 | ![Home](docs/en/home.png) | ![Summary](docs/en/summary.png) | ![Stats](docs/en/stats.png) | ![Expenses](docs/en/expenses.png) |
 
@@ -197,12 +197,29 @@ In a fork, the Android build is off by default: create the repository variable `
 
 ## Features
 
+### Two looks, the same data
+Overclock opens with the **Dial** look. The previous one, **Classic**, is still there: **round button at the top right → App → Display** (or **Settings → Display** from Classic). The choice is kept per device and changes no data.
+
+| Dial tab | What it holds | In Classic |
+|---|---|---|
+| **Day** | dial of the day, clocking, extra time to sort, week, to-do list | Home |
+| **Month** | Calendar, Hours, Entries, Leave | Calendar, Summary → Working time, Entries |
+| **Pay** | This month, Stats, History | Summary → By month, Stats, Summary → Overall |
+| **Papers** | Expense reports, Documents | Expenses, Docs |
+| **+** | one sentence ("2h overtime yesterday, release") or one tap | + button |
+
+| Calendar | Add with one sentence | Classic look |
+|---|---|---|
+| ![Calendar](docs/en/calendar.png) | ![Add](docs/en/add.png) | ![Classic](docs/en/classic.png) |
+
+![On desktop](docs/en/desktop.png)
+
 ### Time clock and hours balance
 - Clock in, break, restroom break, back and clock out in one tap, with a live counter on the home screen.
 - Each clocked day counts **worked − expected** (7 h by default, half for a half-day of leave, nothing on weekends, public holidays and leave).
 - Read the **overall balance** as *longer days* − *shorter days*. In the example below: +3 h 07 of long days, −20 min of short days, so **+2 h 47**. Restroom breaks count as working time (an option in Settings → Time clock and reminders deducts them). From **1 minute** over, the app asks what to do with it; until you choose, that time is already included in the balance. Shortfalls count directly.
 - For each longer day, choose: **overtime** (paid, leaves the balance), **working time** (stays in the balance and makes up for shorter days) or **ignore** (not counted).
-- **Daily, weekly and monthly** summary in Summary → Working time.
+- **Daily, weekly and monthly** summary in Month → Hours (Classic: Summary → Working time).
 
 | Working time | Choice for a day | Overtime: employer approval |
 |---|---|---|
@@ -329,6 +346,9 @@ Data is tied to the browser: if you clear its data or change device without sync
 ```
 index.html         single page (with its security policy)
 src/styles.css     styles (automatic light / dark theme)
+src/cadran.js      Dial look (display only, no calculation)
+src/cadran.css     Dial styles
+src/fonts/         Archivo font (OFL licence)
 src/i18n.js        French / English translations
 src/logic.js       calculations: agreements, premiums, public holidays, leave, bonus, net
 src/demo.js        fictional demo data
