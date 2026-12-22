@@ -200,6 +200,8 @@ In a fork, the Android build is off by default: create the repository variable `
 ### Two looks, the same data
 Overclock opens with the **Dial** look. The previous one, **Classic**, is still there: **round button at the top right → App → Display** (or **Settings → Display** from Classic). The choice is kept per device and changes no data.
 
+**Swipe to change page**: in both looks, swipe right to go to the next page in the menu (Day → Month → Pay → Papers) and left to go back. Works on phones, in the APK, on iPhone and with a laptop trackpad. Change the direction, or turn it off, in **Display**.
+
 | Dial tab | What it holds | In Classic |
 |---|---|---|
 | **Day** | dial of the day, clocking, extra time to sort, week, to-do list | Home |

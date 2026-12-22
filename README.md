@@ -200,6 +200,8 @@ Dans un fork, la compilation Android est désactivée par défaut : crée la var
 ### Deux affichages, les mêmes données
 Overclock s'ouvre avec l'affichage **Cadran**. L'ancien, **Classique**, reste disponible : **bouton rond en haut à droite → Appli → Affichage** (ou **Réglages → Affichage** depuis le classique). Le choix est propre à chaque appareil et ne touche à aucune donnée.
 
+**Glisser pour changer de page** : dans les deux affichages, glisse le doigt vers la droite pour passer à la page suivante du menu (Jour → Mois → Paie → Papiers) et vers la gauche pour revenir. Marche sur téléphone, dans l'APK, sur iPhone et au pavé tactile d'un ordinateur. Le sens se change, ou le geste se désactive, dans **Affichage**.
+
 | Onglet du Cadran | Ce qu'il contient | Dans le classique |
 |---|---|---|
 | **Jour** | cadran de la journée, pointage, dépassements à classer, semaine, choses à faire | Accueil |

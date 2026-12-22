@@ -7,6 +7,9 @@ body.cad{background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,-ap
 body:not(.cad) #knav,body:not(.cad) #kav,body.cad>nav,body.cad #fab{display:none}
 body.cad :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 
+/* Glisser : pas de « page précédente » du navigateur pendant le geste (deux affichages) */
+html,body,main{overscroll-behavior-x:none}main{touch-action:pan-y pinch-zoom}
+
 /* En-tête et barre de menu */
 body.cad header.top{padding:14px 16px 10px;padding-top:max(14px,env(safe-area-inset-top))}
 body.cad header.top h1{font-size:21px;font-weight:720;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis}

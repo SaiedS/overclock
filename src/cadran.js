@@ -107,6 +107,10 @@ window.CADRAN = ctx => {
     "Change seulement la présentation, sur cet appareil. Tes données restent les mêmes dans les deux affichages.": "Changes only the look, on this device. Your data stays the same in both.",
     "Ancien affichage : Réglages pour revenir au nouveau": "Old look: open Settings to get the new one back",
     "Nouvel affichage activé": "New look on",
+    "Glisser le doigt pour passer à la page suivante": "Swipe to go to the next page",
+    "Vers la droite": "To the right",
+    "Vers la gauche": "To the left",
+    "Désactivé": "Off",
     "Que s'est-il passé ?": "What happened?",
     "Raconte en une phrase": "Say it in one sentence",
     "2h sup hier, mise en prod": "2h overtime yesterday, release",
@@ -136,7 +140,7 @@ window.CADRAN = ctx => {
   });
   const T = s => (window.t ? window.t(s) : s);
   const E = s => esc(T(s));
-  const KEY = 'overclock-affichage', BAR = 'overclock-barre', SEEN = 'overclock-affichage-vu';
+  const KEY = 'overclock-affichage', BAR = 'overclock-barre', SEEN = 'overclock-affichage-vu', SW = 'overclock-glisser';
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
   const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } };
   const mem = {};
@@ -361,6 +365,7 @@ window.CADRAN = ctx => {
     const s = (act, items, v) => '<div class="seg">' + items.map(([k, l]) => '<button type="button" data-act="' + act + '" data-k="' + k + '" class="' + (v === k ? 'on' : '') + '">' + E(l) + '</button>').join('') + '</div>';
     return '<section class="card"><div class="ct">Affichage</div>' + s('kaff', [['cadran', 'Cadran (nouveau)'], ['classique', 'Classique (ancien)']], on() ? 'cadran' : 'classique') +
       (on() ? '<p class="small muted">' + E('Barre de menu sur téléphone') + '</p>' + s('kbarre', [['bas', 'En bas'], ['haut', 'En haut']], bar()) : '') +
+      '<p class="small muted">' + E('Glisser le doigt pour passer à la page suivante') + '</p>' + s('kglisse', [['droite', 'Vers la droite'], ['gauche', 'Vers la gauche'], ['non', 'Désactivé']], sens()) +
       '<small class="muted">' + E('Change seulement la présentation, sur cet appareil. Tes données restent les mêmes dans les deux affichages.') + '</small></section>';
   }
 
@@ -444,6 +449,61 @@ window.CADRAN = ctx => {
   $('#status').addEventListener('click', () => { if (on()) ctx.toast($('#status').textContent); });
   wide.addEventListener('change', () => { if (on() && !$('#sheet').open) ctx.render(); });
 
+  // ---------- Glisser pour changer de page (deux affichages, tactile et pavé tactile) ----------
+  const sens = () => { const v = mem[SW] || get(SW, 'droite'); return v === 'gauche' || v === 'non' ? v : 'droite'; };
+  const calm = window.matchMedia('(prefers-reduced-motion:reduce)');
+  // Page voisine dans l'ordre du menu affiché ; pas de boucle aux extrémités, rien depuis les Réglages du Cadran
+  function near(step) {
+    const list = on() ? ['home', 'tmois', 'tpaie', 'tpap'] : [...document.querySelectorAll('nav button[data-v]')].map(b => b.dataset.v);
+    const i = list.indexOf(on() ? tabOf(cur()) : ui.view), k = i < 0 ? null : list[i + step];
+    return k ? () => { if (on()) go(k); else { const b = $('nav button[data-v="' + k + '"]'); b.click(); b.scrollIntoView({ block: 'nearest', inline: 'center' }); } } : null;
+  }
+  // Zones où le geste sert déjà à autre chose : champs, signature, listes et tableaux qui défilent sur le côté
+  function busy(el) {
+    if (sens() === 'non' || document.body.classList.contains('locked') || $('dialog[open]')) return true;
+    for (const v = $('#view'); el && el !== v; el = el.parentElement) {
+      if (/^(INPUT|SELECT|TEXTAREA|CANVAS)$/.test(el.tagName)) return true;
+      if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+    }
+    return false;
+  }
+  function turn(dx) { // dx > 0 : le doigt va vers la droite
+    const f = near((dx > 0) === (sens() === 'droite') ? 1 : -1), v = $('#view'); if (!f) return false;
+    v.style.transform = ''; f();
+    if (!calm.matches && v.animate) v.animate([{ transform: 'translateX(' + (dx > 0 ? -48 : 48) + 'px)', opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    return true;
+  }
+  (() => {
+    const v = $('#view'); let g = null;
+    const back = () => { if (v.style.transform) { const f = v.style.transform; v.style.transform = ''; if (!calm.matches && v.animate) v.animate([{ transform: f }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); } g = null; };
+    v.addEventListener('touchstart', ev => {
+      if (g) back();
+      const t = ev.touches[0]; // si le téléphone garde un bord pour son geste « retour », il envoie touchcancel : rien ne change
+      if (ev.touches.length !== 1 || busy(ev.target)) return;
+      g = { x: t.clientX, y: t.clientY, at: ev.timeStamp, dx: 0, lock: false };
+    }, { passive: true });
+    v.addEventListener('touchmove', ev => {
+      if (!g) return; if (ev.touches.length !== 1) return back();
+      const t = ev.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y; g.dx = dx;
+      if (!g.lock) { if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return; if (Math.abs(dx) < Math.abs(dy) * 1.5) { g = null; return; } g.lock = true; }
+      if (ev.cancelable) ev.preventDefault();
+      if (!calm.matches) v.style.transform = 'translateX(' + (dx * (near((dx > 0) === (sens() === 'droite') ? 1 : -1) ? .45 : .12)).toFixed(1) + 'px)';
+    }, { passive: false });
+    v.addEventListener('touchend', ev => {
+      if (!g) return; const { dx, at, lock } = g, vit = Math.abs(dx) / Math.max(1, ev.timeStamp - at);
+      if (lock && (Math.abs(dx) > 80 || (Math.abs(dx) > 40 && vit > .4)) && turn(dx)) { g = null; return; }
+      back();
+    });
+    v.addEventListener('touchcancel', back);
+    // Pavé tactile d'ordinateur : même sens que les doigts, un seul changement par geste
+    let sum = 0, last2 = 0, done = false;
+    v.addEventListener('wheel', ev => {
+      if (ev.ctrlKey || ev.shiftKey || Math.abs(ev.deltaX) < Math.abs(ev.deltaY) * 1.5 || busy(ev.target)) return;
+      ev.preventDefault(); const n = ev.timeStamp; if (n - last2 > 250) { sum = 0; done = false; } last2 = n;
+      if (done) return; sum += ev.deltaX; if (Math.abs(sum) > 120) { done = true; turn(-sum); }
+    }, { passive: false });
+  })();
+
   // ---------- Branchement ----------
   const VIEWS = {
     home: vJour, cal: () => seg(SEG.tmois) + calBody(), temps: () => seg(SEG.tmois) + ctx.vTemps(), list: () => seg(SEG.tmois) + ctx.vList(), cg: () => seg(SEG.tmois) + vConges(),
@@ -465,6 +525,7 @@ window.CADRAN = ctx => {
   function action(a, k) {
     if (a === 'kaff') { put(KEY, k); put(SEEN, '1'); mem[KEY] = k; ui.setTab = 'appli'; ctx.render(); $('#view').scrollTop = 0; ctx.toast(T(k === 'classique' ? 'Ancien affichage : Réglages pour revenir au nouveau' : 'Nouvel affichage activé')); return true; }
     if (a === 'kbarre') { put(BAR, k); mem[BAR] = k; ctx.render(); return true; }
+    if (a === 'kglisse') { put(SW, k); mem[SW] = k; ctx.render(); return true; }
     if (a === 'kseen') { put(SEEN, '1'); mem[SEEN] = '1'; ctx.render(); return true; }
     if (a === 'kgo') { go(k); return true; }
     if (a === 'kheures') { ui.month = k; go('temps'); return true; }
