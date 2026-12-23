@@ -1426,7 +1426,7 @@
   }
   function overChoiceHTML(b) {
     if (!(b.done && b.over > 0)) return '';
-    const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' : '';
+    const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' + (b.ch === 'cree' && b.eff > 0 ? '<div class="small"><b class="pos">' + esc(sgn(b.eff)) + '</b> ' + esc('dans ton temps de travail (le reste du dépassement)') + '</div>' : b.ch === 'cree' && b.hsMin > b.over ? '<div class="small neg">' + esc('Heures sup saisies : plus que le dépassement du jour. La différence est retirée de ton solde ; vérifie qu\'il n\'y a pas de doublon.') + '</div>' : '') : '';
     const btn = (k, lab, pri) => '<button class="btn sm' + (pri ? ' pri' : '') + (b.ch === k ? ' on' : '') + '" data-act="ptChoice" data-k="' + esc(k + ':' + b.iso) + '">' + esc(lab) + '</button>';
     return '<div class="ptsug"><b>' + esc(L.fmtMin(b.c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(b.over)) + ' de plus que ta journée de ' + esc(L.fmtMin(b.exp || jourMin())) + '. Que faire de ce temps ?' +
       '<div class="btns">' + btn('cree', 'Heure sup', !b.ch) + btn('compte', 'Temps de travail') + btn('ignore', 'Ignorer') + '</div>' +
@@ -1470,7 +1470,7 @@
         if (has && b.done) { w += b.c.work; e += b.exp; ef += b.eff; }
         if (has) any = true;
         if (!has && !b.exp) continue;
-        const tag = !has ? '<small class="muted">non pointé</small>' : !b.done ? '<small class="muted">en cours</small>' : b.pending ? '<span class="tag t-astreinte">à choisir</span>' : b.ch && b.over > 0 ? '<small class="muted">' + esc(CHOIX[b.ch]) + '</small>' : '';
+        const tag = !has ? '<small class="muted">non pointé</small>' : !b.done ? '<small class="muted">en cours</small>' : b.pending ? '<span class="tag t-astreinte">à choisir</span>' : b.ch && b.over > 0 ? '<small class="muted">' + esc(CHOIX[b.ch] + (b.ch === 'cree' && b.hsMin ? ' ' + L.fmtMin(b.hsMin) : '')) + '</small>' : '';
         rows += '<button class="row" data-act="ptDay" data-k="' + esc(d) + '"><span class="rm"><b>' + esc(L.JOURS[L.dow(d)] + ' ' + L.dayMonth(d)) + '</b><small>' + (has ? esc((b.c.first || '–').replace(':', 'h') + ' → ' + (b.c.last || '…').replace(':', 'h') + ' · pauses ' + L.fmtMin(b.c.pause) + (b.c.wc ? ' · WC ' + L.fmtMin(b.c.wc) : '')) : '') + '</small></span><span class="rv"><b>' + (has ? esc(L.fmtMin(b.c.work)) : '–') + '</b>' + (has && b.done ? '<small class="' + (b.eff < 0 ? 'neg' : b.eff > 0 ? 'pos' : '') + '">' + esc(sgn(b.eff)) + '</small>' : '') + tag + '</span></button>';
       }
       if (!rows || !any) continue;
@@ -1861,7 +1861,13 @@
     const s = sheet();
     s.innerHTML = '<form method="dialog" class="sf"><header><button type="button" class="x" data-close aria-label="Fermer">×</button><h2>' + esc(title) + '</h2><button class="btn pri" value="save">Enregistrer</button></header><div class="sb">' + body + '</div>' + (onDelete ? '<footer><button type="button" class="btn danger" data-del>Supprimer</button></footer>' : '') + '</form>';
     const form = s.querySelector('form');
-    form.addEventListener('submit', async ev => { ev.preventDefault(); const r = await onSave(form); if (r !== false) closeSheet(); });
+    // Un seul enregistrement à la fois : un deuxième appui pendant l'envoi ne recrée pas la ligne
+    const sb = s.querySelector('header button[value=save]'); let saving = false;
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault(); if (saving) return; saving = true; const lab = sb.textContent; sb.setAttribute('aria-busy', 'true'); sb.style.opacity = '.55'; sb.textContent = t('Enregistrement…');
+      try { const r = await onSave(form); if (r !== false && form.isConnected) closeSheet(); }
+      finally { saving = false; sb.removeAttribute('aria-busy'); sb.style.opacity = ''; sb.textContent = lab; }
+    });
     s.querySelector('[data-close]').onclick = closeSheet;
     if (onDelete) s.querySelector('[data-del]').onclick = async () => { if (await ask('Supprimer cette ligne ?', 'Supprimer')) { await onDelete(); closeSheet(); } };
     s.showModal();
@@ -1926,7 +1932,7 @@
         const au = fv(form, 'autorise');
         if (au === 'non' && e.autorise !== 'non' && !(await ask('Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. La noter quand même ?', 'La noter quand même'))) return false;
         const obj = { type: 'hs', autorise: au, date: fv(form, 'date'), plages: pl, duree: dur, desc: fv(form, 'desc'), paie: fv(form, 'paie') || L.monthOf(fv(form, 'date')), source: e.source || 'appli' };
-        const ok = await write('entries', id || newId('h'), obj); if (ok) toast('Heure sup enregistrée'); return ok !== false;
+        const eid = id || newId('h'), ok = await write('entries', eid, obj); if (ok) { const b = dayBal(obj.date), left = b.over - (b.hsMin - (arr(S.entries).find(x => x.id === eid) ? +(arr(S.entries).find(x => x.id === eid).duree) || 0 : 0)) - dur; toast(b.done && b.ch === 'cree' && left > 0 ? 'Heure sup enregistrée · le reste (' + L.fmtMin(left) + ') va dans ton temps de travail' : 'Heure sup enregistrée'); } return ok !== false;
       }, id ? () => write('entries', id, null) : null);
     let durTouched = !!id;
     f.elements.duree.addEventListener('input', () => durTouched = true);
