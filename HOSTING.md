@@ -54,7 +54,7 @@ GitHub turns automations (workflows) off by default in a copy.
 
 ## 4. Create a Cloudflare token
 
-This token lets GitHub publish your app on Cloudflare, and nothing else.
+This token lets GitHub publish your app on Cloudflare, and nothing else. (Optional step 11 adds two permissions.)
 
 1. Top right: profile icon → **Profile** → **API Tokens** → **Create Token**.
 2. At the bottom: **Custom token** → **Get started**.
@@ -142,6 +142,25 @@ Useful if you want the same data on your phone and your computer. The app encryp
 5. GitHub: **Actions** → **Cloudflare Pages** → **Run workflow** (so the settings take effect).
 6. In the app, on each device: **Settings → Sync**, address `https://YOUR-ADDRESS.pages.dev/api/sync` (or just `api/sync` in the web app), the same secret key → **Turn on**.
 
+## 11. Get real notifications (optional)
+
+"Clock in", "Clock back in", "You are on call today"… even with the app closed. If you already clocked, the reminder is not sent. Cloudflare's free plan is enough.
+
+**Step 10 must be done first**: notifications use the same KV namespace and the same key.
+
+1. Cloudflare: profile → **API Tokens** → your `overclock-github` token → **Edit**. Add two permissions: `Account` · `Workers Scripts` · `Edit`, then `Account` · `Workers KV Storage` · `Edit` → **Continue to summary** → **Update token**. The token itself does not change, so there is nothing to copy to GitHub again.
+2. GitHub: **Actions** → **Cloudflare Pages** → **Run workflow**. It installs a small program, `overclock-rappels`, that Cloudflare wakes up every 5 minutes. The first run can take a quarter of an hour.
+3. On your phone:
+   - **iPhone** (iOS 16.4 or later): open the app **from its Home Screen icon** (step 9), not from Safari;
+   - **Android**: Chrome or the installed web app. The APK already has its own notifications and does not need this step.
+4. **Settings → Reminders** → **Turn on notifications** → allow → **Send a test**.
+
+Repeat on each device that should ring (5 at most).
+
+**What Cloudflare sees**: the list of upcoming reminders, meaning a time and a type ("clock in", "on call"…), and your phone's notification address. Never your actual hours, salary or documents.
+
+**Good to know**: reminders are prepared for 3 weeks; open the app at least once in that time. If you also use the calendar file (.ics), delete that calendar so you are not reminded twice.
+
 ## Updating
 
 When a new version of Overclock is released:
@@ -188,10 +207,13 @@ No. The site only holds code: your data is **on your phone** and, with sync, **e
 | The sign-in code doesn't arrive | Check spam; make sure your email is in the policy (step 7c). |
 | Sync: "Key refused" | The server ID is missing or wrong in `SYNC_TOKENS`, or the workflow was not rerun (step 10.5). |
 | Sync: network error from the Android app | The "Bypass" Access application on `api/sync` (step 7d) is missing. |
+| Notifications: "The sender is not running" | Wait 15 minutes. Otherwise check the warning in the "Cloudflare Pages" workflow: the token lacks a permission (step 11.1) or the KV namespace is missing (step 10.3). If Cloudflare asks for a `workers.dev` subdomain, open **Workers & Pages** once and pick a name. |
+| The test arrives but reminders don't | In **Settings → Reminders**, check that the reminder is ticked and the time is right; open the app at least once every 3 weeks. |
+| iPhone: no "Turn on notifications" button | Open the app from its Home Screen icon, with iOS 16.4 or later. |
 | The "Android" workflow doesn't run in your fork | By design: take the Android app from the official Releases (see the [README](README.en.md#build-the-apk-yourself) to build it yourself). |
 
 ## Delete everything
 
-- Cloudflare: **Workers & Pages** → your project → **Settings** → **Delete project**; **Zero Trust → Access → Applications**: delete both applications; **KV**: delete the `overclock` namespace.
+- Cloudflare: **Workers & Pages** → your project → **Settings** → **Delete project**, and the same for `overclock-rappels`; **Zero Trust → Access → Applications**: delete both applications; **KV**: delete the `overclock` namespace.
 - GitHub: your fork → **Settings** → **Delete this repository**.
 - Data on your phone stays until you remove the app or use **Settings → Data → Erase everything**.

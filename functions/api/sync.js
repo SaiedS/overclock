@@ -14,13 +14,13 @@ const ID_RX = /^[a-f0-9]{64}$/;
 async function digest(s) { return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
 // Comparaison en temps constant (sur les empreintes, de longueur fixe)
 function same(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
-async function allowed(env, id) {
+export async function allowed(env, id) {
   if (!ID_RX.test(id)) return false;
   const h = await digest(id); let ok = false;
   for (const t of String(env.SYNC_TOKENS || '').split(',').map(s => s.trim().toLowerCase()).filter(s => ID_RX.test(s))) if (same(h, await digest(t))) ok = true;
   return ok;
 }
-async function slot(id) { return 'state:' + [...(await digest(id)).slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+export async function slot(id) { return 'state:' + [...(await digest(id)).slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 function validBox(d) {
   return d && typeof d === 'object' && d.v === 2 && typeof d.iv === 'string' && /^[A-Za-z0-9+/]{16}$/.test(d.iv)
     && typeof d.ct === 'string' && d.ct.length >= 24 && /^[A-Za-z0-9+/]+={0,2}$/.test(d.ct);

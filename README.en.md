@@ -9,7 +9,7 @@ Overclock is a small web app to track **overtime**, **on-call duty**, **clock-in
 It is built to be shared between colleagues: one instance can serve a whole team, everyone keeps their own data, and nobody (not even the server administrator) can read anyone else's.
 
 - **No install, no account**: everything fits in one web page.
-- **Your data stays in your browser**, on your device. Nothing is sent anywhere unless you turn on sync, which is **end-to-end encrypted**.
+- **Your data stays in your browser**, on your device. Nothing is sent anywhere unless you turn on sync, which is **end-to-end encrypted**, or notifications (only the time and type of reminders).
 - **Secure**: strict CSP, data checked on every load, no library loaded from the Internet. See [SECURITY.md](SECURITY.md) (in French).
 - **Bilingual**: French and English, switch at any time with the button at the top.
 - Made for phones, works on desktop, light and dark themes.
@@ -142,7 +142,7 @@ Free, without the Play Store or the App Store.
 | Install | APK file from [Releases](../../releases) | Safari → Share → "Add to Home Screen" |
 | Data | AES-256 encrypted vault, key in the security chip (Android Keystore) | browser storage, on the phone |
 | Lock | fingerprint, face or phone PIN | Face ID / Touch ID (passkey) |
-| Reminders | real notifications, with a "Clock now" button | calendar file (.ics) with alarms |
+| Reminders | real notifications, with a "Clock now" button | real notifications if you host it on Cloudflare ([step 11](HOSTING.md#11-get-real-notifications-optional)), otherwise calendar file (.ics) with alarms |
 | Quick clocking | long-press the icon: Arrival, Break, Back, Departure | iOS Shortcuts (see below) |
 | Reminder when arriving at the office | yes (geofence handled by the phone) | no (not possible for a web app) |
 | Share a PDF to Overclock | yes (Mail, Files, Drive → Share → Overclock) | no |
@@ -233,6 +233,7 @@ Overclock opens with the **Dial** look. The previous one, **Classic**, is still 
 
 ### Reminders
 - In-app reminders: clock in / out, on-call today, payslip to import (around working day 5), expenses and leave 5 days before month end, overtime or intervention in the evening.
+- **Phone notifications**, even with the app closed: in the Android APK, or in the web app hosted on Cloudflare (iPhone included). Already clocked? No reminder. Setup: [HOSTING.md, step 11](HOSTING.md#11-get-real-notifications-optional).
 - **Calendar file (.ics)** with native alarms: reminders ring on your phone even with the app closed. Add it to a dedicated "Overclock" calendar; after changing a setting, delete that calendar and import the new file.
 
 <img src="docs/en/settings-reminders.png" alt="Reminder settings" width="300">
@@ -367,7 +368,8 @@ src/vendor/        pdf.js, pdf-lib, ExcelJS (and their licences)
 docs/              screenshots (fr/, en/)
 deploy/            Caddy, nginx, Docker, update script
 api/               sync for PHP hosting
-functions/api/     sync for Cloudflare Pages
+functions/api/     sync and notifications for Cloudflare Pages
+server/            reminder sender (Cloudflare Worker, every 5 minutes)
 _headers           security headers (Cloudflare Pages, Netlify)
 .htaccess          headers and rules for Apache
 SECURITY.md        security model and vulnerability reporting

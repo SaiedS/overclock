@@ -18,7 +18,7 @@
   // ---------- Stockage local (localStorage) ----------
   const KEY = 'overclock-data';
   let saveT = 0;
-  function persist() { if (typeof syncDirty === 'function') syncDirty(); clearTimeout(saveT); saveT = setTimeout(() => { try { rawSave(JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
+  function persist() { if (typeof syncDirty === 'function') syncDirty(); if (typeof pushAfter === 'function') pushAfter(); clearTimeout(saveT); saveT = setTimeout(() => { try { rawSave(JSON.stringify({ entries: S.entries, conges: S.conges, planning: S.planning, bulletins: S.bulletins, primes: S.primes, ndf: S.ndf, docs: S.docs, pointage: S.pointage, cfg: S.cfg })); } catch (e) { toast('Stockage du navigateur plein : exporte et nettoie tes données', true); } }, 150); }
   // ---------- Assainissement des données externes (fichier importé, serveur, stockage local) ----------
   // Copie profonde sans clés dangereuses (__proto__, constructor, prototype), profondeur et tailles bornées,
   // identifiants limités à des caractères sûrs. Rien n'est jamais évalué : les données restent des données.
@@ -1311,7 +1311,7 @@
       '<div class="g2">' + tm('arrivee', 'Arrivée') + tm('pause', 'Pause') + '</div><div class="g2">' + tm('reprise', 'Reprise') + tm('depart', 'Départ') + '</div>' +
       '<div class="g2">' + tm('soir', 'Rappel du soir') + '<label class="fld"><span>Journée de travail (h)</span><input type="number" step="0.25" data-cfg="jourH" value="' + esc(c.jourH || 7) + '"></label></div>' +
       '<label class="fld"><span>Bulletin : jour ouvré du mois</span><input type="number" min="1" max="15" data-cfg="bulletinJour" value="' + esc(c.bulletinJour || 5) + '"></label>' +
-      (NAT ? nativeNotifHTML() : '<button class="btn pri" data-act="ics">Télécharger mes rappels (agenda .ics)</button>' +
+      (NAT ? nativeNotifHTML() : '<div style="margin-bottom:14px">' + pushHTML() + '</div><button class="btn" data-act="ics">Télécharger mes rappels (agenda .ics)</button>' +
       '<p class="muted small">Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock » : les rappels sonnent même appli fermée. Après un changement de réglage, supprime ce calendrier et réimporte le fichier. Dans l\'appli, les rappels s\'affichent aussi en haut de l\'accueil.</p>') + '</section>';
   }
 
@@ -1623,10 +1623,76 @@
     if (a === 'syncShow') { const i = $('#syTok'); i.type = i.type === 'password' ? 'text' : 'password'; return; }
     if (a === 'syncOn') { const url = ($('#syUrl').value || '').trim(), tok = ($('#syTok').value || '').trim(); if (!url || tok.length < 16 || tok.length > 200) return toast('Indique l\'adresse et une clé de 16 à 200 caractères', true); if (!syncUrlOk(url)) return toast('Adresse refusée : utilise https:// (ou un chemin comme api/sync)', true); await syncEnable(url, tok); render(); }
     if (a === 'syncNow') { await syncPull(true); render(); }
-    if (a === 'syncOff') { if (!(await ask('Désactiver la synchronisation sur cet appareil ? Les données restent ici et sur le serveur.', 'Désactiver'))) return; SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); setStatus('Enregistré sur cet appareil', 'ok'); render(); }
+    if (a === 'syncOff') { if (!(await ask('Désactiver la synchronisation sur cet appareil ? Les données restent ici et sur le serveur.', 'Désactiver'))) return; await pushOff(true); SYNC = { url: '', token: '', rev: 0, dirty: false, at: 0, err: '' }; cryptoKey = null; syncSave(); setStatus('Enregistré sur cet appareil', 'ok'); render(); }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && syncOn()) syncPull(); });
   document.addEventListener('input', e => { if (e.target.id !== 'syTok') return; const v = e.target.value.trim(), o = $('#syId'); if (!o) return; if (v.length < 16) { o.value = ''; return; } authId(v).then(h => { if (e.target.value.trim() === v) o.value = h; }); });
+
+  // ===================== Notifications (appli web hébergée sur Cloudflare) =====================
+  // L'appli envoie au serveur les 3 prochaines semaines de rappels : une heure et un code par rappel, rien d'autre.
+  // Un programme réveillé toutes les 5 minutes (server/rappels.js) envoie ceux qui sont échus. Pointer retire le rappel du jour.
+  const PUSH_KEY = 'overclock-push';
+  let PUSH = { on: false, endpoint: '', srv: false, sent: '', run: 0 }, pushT = 0, pushBusy = false;
+  try { Object.assign(PUSH, JSON.parse(localStorage.getItem(PUSH_KEY) || '{}')); } catch (e) { }
+  const pushSave = () => { try { localStorage.setItem(PUSH_KEY, JSON.stringify(PUSH)); } catch (e) { } };
+  const pushCan = () => !NAT && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('L\'appli n\'est pas encore installée : recharge la page, puis réessaie')), 8000))]);
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Seulement le serveur qui héberge cette appli, en version Cloudflare (api/sync)
+  function pushUrl() { if (!syncOn() || NAT) return ''; try { const u = new URL(SYNC.url, location.href); return u.origin === location.origin && /\/api\/sync$/.test(u.pathname) ? u.href.replace(/sync$/, 'push') : ''; } catch (e) { return ''; } }
+  async function pushApi(method, body) {
+    let r, j = null;
+    try { r = await fetch(pushUrl(), { method, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: Object.assign({ 'X-Overclock-Token': await authId(SYNC.token) }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined }); j = await r.json(); } catch (e) { }
+    if (r && r.status === 401) throw new Error('Clé refusée : l\'identifiant serveur n\'est pas enregistré sur le serveur');
+    if (!r || !j) throw new Error('Ton hébergement ne propose pas encore les notifications : mets-le à jour, puis réessaie');
+    return { status: r.status, j };
+  }
+  const pushItems = () => upcoming(21, 120).map(x => { const [y, m, d] = x.d.split('-').map(Number), [hh, mm] = x.hm.split(':').map(Number); return { t: new Date(y, m - 1, d, hh, mm).getTime(), k: x.k }; });
+  function pushAfter() { if (!(PUSH.on || PUSH.srv) || !pushUrl()) return; clearTimeout(pushT); pushT = setTimeout(() => pushSend(), 2500); }
+  async function pushSend(sub) {
+    const items = pushItems(), sig = JSON.stringify(items); if (!sub && sig === PUSH.sent) return;
+    try { const { status, j } = await pushApi('PUT', Object.assign({ items }, sub ? { sub } : {})); if (status !== 200) throw new Error('Serveur injoignable (' + status + ')'); PUSH.sent = sig; PUSH.srv = j.n > 0; pushSave(); }
+    catch (e) { if (sub) throw e; } // sinon : nouvel essai au prochain changement ou à la prochaine ouverture
+  }
+  const subJSON = s => { const o = s.toJSON(); return { endpoint: o.endpoint, keys: { p256dh: o.keys.p256dh, auth: o.keys.auth }, l: L.LANG === 'en' ? 'en' : 'fr' }; };
+  async function pushStart() {
+    if (!pushUrl()) return;
+    try {
+      const { j } = await pushApi('GET'); PUSH.srv = j.n > 0; PUSH.run = j.run || 0; let sub = null;
+      if (PUSH.on && pushCan()) { const s = await (await swReady()).pushManager.getSubscription(); if (!s || Notification.permission !== 'granted') PUSH.on = false; else if (s.endpoint !== PUSH.endpoint || !PUSH.srv) { sub = subJSON(s); PUSH.endpoint = s.endpoint; } }
+      pushSave(); if (sub) await pushSend(sub); else pushAfter(); if (ui.view === 'settings') scheduleRender();
+    } catch (e) { }
+  }
+  async function pushOn() {
+    const perm = await Notification.requestPermission(); // d'abord : Safari exige que la demande suive directement le toucher
+    if (perm !== 'granted') throw new Error('Notifications refusées : autorise-les dans les réglages du téléphone ou du navigateur');
+    const { j } = await pushApi('GET'); if (!j.key) throw new Error('Il manque l\'espace KV sur ton Cloudflare (étape 10 du guide)');
+    const pm = (await swReady()).pushManager, old = await pm.getSubscription(); if (old) await old.unsubscribe();
+    const s = await pm.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(j.key.replace(/-/g, '+').replace(/_/g, '/')) });
+    await pushSend(subJSON(s)); PUSH.on = true; PUSH.endpoint = s.endpoint; PUSH.run = j.run || 0; pushSave();
+    toast('Notifications activées');
+  }
+  async function pushOff(quiet) {
+    if (!PUSH.on) return; const ep = PUSH.endpoint;
+    try { const s = await (await swReady()).pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) { }
+    try { const { j } = await pushApi('DELETE', { endpoint: ep }); PUSH.srv = j.n > 0; } catch (e) { }
+    PUSH.on = false; PUSH.endpoint = ''; PUSH.sent = ''; pushSave(); if (!quiet) toast('Notifications désactivées sur cet appareil');
+  }
+  async function pushAction(a) {
+    if (pushBusy) return; pushBusy = true;
+    try {
+      if (a === 'pushOn') await pushOn(); else if (a === 'pushOff') await pushOff();
+      else { const { status, j } = await pushApi('POST', { endpoint: PUSH.endpoint }); if (status === 200) toast('Notification de test envoyée'); else { if (j.error === 'not_subscribed' || j.status === 410 || j.status === 404) { PUSH.on = false; pushSave(); } throw new Error('La notification n\'est pas partie : désactive puis réactive'); } }
+    } catch (e) { toast(e.message || String(e), true); } finally { pushBusy = false; render(); }
+  }
+  function pushHTML() {
+    const p = x => '<p class="small muted">' + x + '</p>', h = '<h3 class="mh">Notifications</h3>', late = Date.now() - (PUSH.run || 0) > 30 * 60e3;
+    if (!pushCan()) return h + p(isIOS() ? 'Sur iPhone, ajoute d\'abord l\'appli à l\'écran d\'accueil (Safari → Partager → Sur l\'écran d\'accueil), puis ouvre-la depuis son icône.' : 'Ce navigateur ne permet pas les notifications.');
+    if (!pushUrl()) return h + p('Pour recevoir de vraies notifications, même appli fermée, héberge ta copie sur Cloudflare et active la synchronisation (étapes 10 et 11 du guide). Sinon, utilise le fichier agenda ci-dessous.');
+    if (!PUSH.on) return h + '<button class="btn pri" data-act="pushOn">Activer les notifications</button>' + p('Même appli fermée, et pas de rappel si tu as déjà pointé. Le serveur ne reçoit que l\'heure et le type de chaque rappel, jamais tes heures ni ton salaire.');
+    return h + '<p class="small"><span class="ok">✓ Actives sur cet appareil</span></p>' + (late ? '<p class="small neg">Le programme d\'envoi ne tourne pas encore sur ton Cloudflare : suis l\'étape 11 du guide. Le test ci-dessous marche quand même.</p>' : '') +
+      '<div class="btns"><button class="btn" data-act="pushTest">Envoyer un test</button><button class="btn" data-act="pushOff">Désactiver</button></div>' + p('Ouvre l\'appli au moins une fois toutes les 3 semaines : les rappels sont préparés pour cette durée. Un rappel peut arriver jusqu\'à 5 minutes après l\'heure.');
+  }
 
   // ===================== Tutoriel et assistant de démarrage =====================
   const TUTO_KEY = 'overclock-tuto', WIZ_KEY = 'overclock-wizard';
@@ -1721,6 +1787,7 @@
       if (FRAIS_ACTS.has(a)) { fraisAction(a, k, t); return; }
       if (POINT_ACTS.has(a)) { pointAction(a, k, t); return; }
       if (a === 'resetAll') { resetAll(); return; }
+      if (/^push(On|Off|Test)$/.test(a)) { pushAction(a); return; }
       if (a === 'modDel') { ask('Retirer les modèles de cet appareil ? Tes données ne changent pas.', 'Retirer').then(async ok => { if (!ok) return; await IDB.del(MOD_KEY); MOD = null; render(); toast('Documents neutres rétablis'); }); return; }
       if (a === 'lang') { if (k !== L.LANG) I18N.setLang(k); return; }
       if (a === 'tuto') { openTuto(0); return; }
@@ -2364,19 +2431,19 @@
   // ---------- Notifications (Android) ----------
   const PT_NOTIF = [['in', 'arrivee', 'Pointer ton arrivée'], ['pause', 'pause', 'Pointer ta pause'], ['back', 'reprise', 'Pointer ta reprise'], ['out', 'depart', 'Pointer ton départ']];
   const openDay2 = d => L.dow(d) > 0 && L.dow(d) < 6 && !L.ferie(d);
-  function upcoming(days) {
+  function upcoming(days, max) {
     const c = cfg(), h = hor(), out = [], now = new Date(), td = L.todayISO(), nowM = now.getHours() * 60 + now.getMinutes();
-    const add = (d, hm, title, body, act) => { if (!hm || !/^\d{1,2}:\d{2}$/.test(hm)) return; if (d === td && L.toMin(hm) <= nowM) return; out.push({ d, hm, title: t(title), body: body ? t(body) : '', act }); };
+    const add = (d, hm, k, title, body, act) => { if (!hm || !/^\d{1,2}:\d{2}$/.test(hm)) return; if (d === td && L.toMin(hm) <= nowM) return; out.push({ d, hm, k, title: t(title), body: body ? t(body) : '', act }); };
     const { dayMap } = derived(), todayEv = ((S.pointage || {})[td] || {}).ev || [];
     for (let i = 0; i < days; i++) {
       const d = L.addDays(td, i), work = dayExpected(d) > 0, m = d.slice(0, 7);
-      if (notifOn('pointage') && work) for (const [k, hk, lab] of PT_NOTIF) { if (d === td && todayEv.some(e => e.k === k)) continue; add(d, h[hk], '⏱ ' + lab, 'Touche « Pointer maintenant » pour l\'enregistrer à l\'heure réelle.', 'pt:' + k); }
-      if (notifOn('hsDaily') && work && !(d === td && arr(S.entries).some(e => e.date === td))) add(d, h.soir, 'Heures sup ou intervention d\'astreinte aujourd\'hui ?', 'Ouvre Overclock pour la noter.');
-      if (notifOn('astreinte') && dayMap[d] === c.moi && (notifOn('astreinteWE') || (L.dow(d) > 0 && L.dow(d) < 6))) add(d, '08:30', '📞 Astreinte : c\'est toi aujourd\'hui', '');
-      if (notifOn('bulletin') && openDay2(d)) { let n = 0; for (let x = m + '-01'; x <= d; x = L.addDays(x, 1)) if (openDay2(x)) n++; if (n === (+c.bulletinJour || 5)) add(d, '10:00', 'Importer ton bulletin de paie dans Overclock', ''); }
-      if (notifOn('finMois') && d === L.addDays(L.addMonths(m, 1) + '-01', -5)) add(d, '10:00', 'Fin du mois : notes de frais et congés à saisir ?', '');
+      if (notifOn('pointage') && work) for (const [k, hk, lab] of PT_NOTIF) { if (d === td && todayEv.some(e => e.k === k)) continue; add(d, h[hk], k, '⏱ ' + lab, 'Touche « Pointer maintenant » pour l\'enregistrer à l\'heure réelle.', 'pt:' + k); }
+      if (notifOn('hsDaily') && work && !(d === td && arr(S.entries).some(e => e.date === td))) add(d, h.soir, 'hs', 'Heures sup ou intervention d\'astreinte aujourd\'hui ?', 'Ouvre Overclock pour la noter.');
+      if (notifOn('astreinte') && dayMap[d] === c.moi && (notifOn('astreinteWE') || (L.dow(d) > 0 && L.dow(d) < 6))) add(d, '08:30', 'ast', '📞 Astreinte : c\'est toi aujourd\'hui', '');
+      if (notifOn('bulletin') && openDay2(d)) { let n = 0; for (let x = m + '-01'; x <= d; x = L.addDays(x, 1)) if (openDay2(x)) n++; if (n === (+c.bulletinJour || 5)) add(d, '10:00', 'bul', 'Importer ton bulletin de paie dans Overclock', ''); }
+      if (notifOn('finMois') && d === L.addDays(L.addMonths(m, 1) + '-01', -5)) add(d, '10:00', 'fin', 'Fin du mois : notes de frais et congés à saisir ?', '');
     }
-    return out.slice(0, 60);
+    return out.slice(0, max || 60);
   }
   let natT = 0, actTypesDone = false;
   function nativeAfter() { if (!NAT) return; clearTimeout(natT); natT = setTimeout(nativeSync, 1500); }
@@ -2579,7 +2646,7 @@
     render();
     if (!hadCache) loadDemo(false); else { S.mode = 'local'; render(); }
     setStatus(cfg().demo ? 'Données de démonstration' : 'Enregistré sur cet appareil', cfg().demo ? 'warn' : 'ok');
-    loadModele();
+    loadModele(); pushStart();
     if (syncOn()) { setStatus('Synchronisation…', 'ok'); syncPull(); }
     { let off = false; try { off = localStorage.getItem(TUTO_KEY) === 'off'; } catch (e) { } if (!off && cfg().demo) setTimeout(() => { if (!$('#sheet').open) openTuto(0); }, 500); }
     readyRes(); urlAction();

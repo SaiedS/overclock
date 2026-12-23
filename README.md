@@ -9,7 +9,7 @@ Overclock est une petite application web pour suivre ses **heures supplémentair
 Elle est faite pour être partagée entre collègues : une seule instance peut servir toute une équipe, chacun garde ses propres données, et personne (pas même l'administrateur du serveur) ne peut lire celles des autres.
 
 - **Aucune installation, aucun compte** : tout tient dans une page web.
-- **Les données restent dans ton navigateur**, sur ton appareil. Rien n'est envoyé nulle part, sauf si tu actives la synchronisation, **chiffrée de bout en bout**.
+- **Les données restent dans ton navigateur**, sur ton appareil. Rien n'est envoyé nulle part, sauf si tu actives la synchronisation, **chiffrée de bout en bout**, ou les notifications (seulement l'heure et le type des rappels).
 - **Sécurisée** : politique CSP stricte, données contrôlées à chaque chargement, aucune bibliothèque chargée depuis Internet. Voir [SECURITY.md](SECURITY.md).
 - **Bilingue** : français et anglais, bascule à tout moment avec le bouton en haut.
 - Pensée pour le téléphone, utilisable sur ordinateur, thème clair et sombre.
@@ -142,7 +142,7 @@ Gratuit, sans passer par le Play Store ni l'App Store.
 | Installation | fichier APK depuis [Releases](../../releases) | Safari → Partager → « Sur l'écran d'accueil » |
 | Données | coffre chiffré AES-256, clé dans la puce de sécurité (Android Keystore) | stockage du navigateur, dans le téléphone |
 | Verrouillage | empreinte, visage ou code du téléphone | Face ID / Touch ID (clé d'accès) |
-| Rappels | vraies notifications, avec un bouton « Pointer maintenant » | fichier agenda (.ics) avec alarmes |
+| Rappels | vraies notifications, avec un bouton « Pointer maintenant » | vraies notifications si tu l'héberges sur Cloudflare ([étape 11](HEBERGER.md#11-recevoir-de-vraies-notifications-facultatif)), sinon fichier agenda (.ics) avec alarmes |
 | Pointage rapide | appui long sur l'icône : Arrivée, Pause, Reprise, Départ | Raccourcis iOS (voir plus bas) |
 | Rappel en arrivant au bureau | oui (géorepérage géré par le téléphone) | non (impossible pour une appli web) |
 | Partager un PDF vers Overclock | oui (Mail, Fichiers, Drive → Partager → Overclock) | non |
@@ -233,6 +233,7 @@ Overclock s'ouvre avec l'affichage **Cadran**. L'ancien, **Classique**, reste di
 
 ### Rappels
 - Rappels dans l'appli : pointer l'arrivée / le départ, astreinte du jour, bulletin à importer (vers le 5e jour ouvré), notes de frais et congés 5 jours avant la fin du mois, heures sup ou intervention le soir.
+- **Notifications sur le téléphone**, même appli fermée : dans l'APK Android, ou dans l'appli web hébergée sur Cloudflare (iPhone compris). Déjà pointé ? Pas de rappel. Mise en place : [HEBERGER.md, étape 11](HEBERGER.md#11-recevoir-de-vraies-notifications-facultatif).
 - **Fichier agenda (.ics)** avec alarmes natives : les rappels sonnent sur ton téléphone même appli fermée. Ouvre le fichier sur ton téléphone et ajoute-le à un calendrier dédié « Overclock ». Après un changement de réglage, supprime ce calendrier et réimporte le fichier.
 
 <img src="docs/fr/settings-reminders.png" alt="Réglages des rappels" width="300">
@@ -367,7 +368,8 @@ src/vendor/        pdf.js, pdf-lib, ExcelJS (et leurs licences)
 docs/              captures d'écran (fr/, en/)
 deploy/            Caddy, nginx, Docker, script de mise à jour
 api/               synchro pour hébergement PHP
-functions/api/     synchro pour Cloudflare Pages
+functions/api/     synchro et notifications pour Cloudflare Pages
+server/            envoi des rappels (Worker Cloudflare, toutes les 5 minutes)
 _headers           en-têtes de sécurité (Cloudflare Pages, Netlify)
 .htaccess          en-têtes et règles pour Apache
 SECURITY.md        modèle de sécurité et signalement des failles

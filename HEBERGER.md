@@ -54,7 +54,7 @@ GitHub désactive par défaut les automatisations (workflows) dans une copie.
 
 ## 4. Créer un jeton Cloudflare
 
-Ce jeton permet à GitHub de publier ton appli sur Cloudflare, et rien d'autre.
+Ce jeton permet à GitHub de publier ton appli sur Cloudflare, et rien d'autre. (L'étape 11, facultative, lui ajoutera deux droits.)
 
 1. En haut à droite : icône de profil → **Profile** → **API Tokens** → **Create Token**.
 2. Tout en bas : **Custom token** → **Get started**.
@@ -142,6 +142,25 @@ Utile si tu veux les mêmes données sur ton téléphone et ton ordinateur. Les 
 5. GitHub : **Actions** → **Cloudflare Pages** → **Run workflow** (pour que les réglages soient pris en compte).
 6. Dans l'appli, sur chaque appareil : **Réglages → Synchronisation**, adresse `https://TON-ADRESSE.pages.dev/api/sync` (ou simplement `api/sync` dans l'appli web), la même clé secrète → **Activer**.
 
+## 11. Recevoir de vraies notifications (facultatif)
+
+« Pointer ton arrivée », « Pointer ta reprise », « Astreinte : c'est toi aujourd'hui »… même appli fermée. Si tu as déjà pointé, le rappel ne part pas. L'offre gratuite de Cloudflare suffit.
+
+L'**étape 10 doit être faite** : les notifications utilisent le même espace KV et la même clé.
+
+1. Cloudflare : profil → **API Tokens** → ton jeton `overclock-github` → **Edit**. Ajoute deux permissions : `Account` · `Workers Scripts` · `Edit`, puis `Account` · `Workers KV Storage` · `Edit` → **Continue to summary** → **Update token**. Le jeton ne change pas, rien à recopier dans GitHub.
+2. GitHub : **Actions** → **Cloudflare Pages** → **Run workflow**. Il installe un petit programme `overclock-rappels` que Cloudflare réveille toutes les 5 minutes. Le premier réveil peut prendre un quart d'heure.
+3. Sur ton téléphone :
+   - **iPhone** (iOS 16.4 ou plus récent) : ouvre l'appli **depuis son icône** sur l'écran d'accueil (étape 9), pas depuis Safari ;
+   - **Android** : Chrome ou l'appli installée. L'APK a déjà ses propres notifications et n'a pas besoin de cette étape.
+4. **Réglages → Rappels** → **Activer les notifications** → accepte → **Envoyer un test**.
+
+À refaire sur chaque appareil qui doit sonner (5 au maximum).
+
+**Ce que Cloudflare voit** : la liste des rappels à venir, soit une heure et un type (« arrivée », « astreinte »…), et l'adresse de notification de ton téléphone. Jamais tes heures réelles, ton salaire ni tes documents.
+
+**À savoir** : les rappels sont préparés pour 3 semaines ; ouvre l'appli au moins une fois dans ce délai. Si tu utilises aussi le fichier agenda (.ics), supprime ce calendrier pour ne pas être prévenu deux fois.
+
 ## Mettre à jour
 
 Quand une nouvelle version d'Overclock sort :
@@ -188,10 +207,13 @@ Non. Le site ne contient que le code : tes données sont **dans ton téléphone*
 | Le code de connexion n'arrive pas | Regarde les indésirables ; vérifie que ton e-mail est bien dans la policy (étape 7c). |
 | Synchro : « Clé refusée » | L'identifiant serveur n'est pas (ou mal) collé dans `SYNC_TOKENS`, ou le workflow n'a pas été relancé (étape 10.5). |
 | Synchro : erreur réseau depuis l'appli Android | L'application Access « Bypass » sur `api/sync` (étape 7d) manque. |
+| Notifications : « Le programme d'envoi ne tourne pas encore » | Attends 15 minutes. Sinon, regarde l'avertissement du workflow « Cloudflare Pages » : il manque un droit au jeton (étape 11.1) ou l'espace KV (étape 10.3). Si Cloudflare demande un sous-domaine `workers.dev`, ouvre **Workers & Pages** une fois et choisis un nom. |
+| Le test arrive, mais pas les rappels | Vérifie dans **Réglages → Rappels** que le rappel voulu est coché et que l'heure est la bonne ; ouvre l'appli au moins une fois toutes les 3 semaines. |
+| iPhone : pas de bouton « Activer les notifications » | Ouvre l'appli depuis l'icône de l'écran d'accueil, avec iOS 16.4 ou plus récent. |
 | Le workflow « Android » ne se lance pas dans ton fork | C'est voulu : l'appli Android se prend dans les Releases officielles (voir [README](README.md#construire-lapk-toi-même) pour la compiler toi-même). |
 
 ## Tout supprimer
 
-- Cloudflare : **Workers & Pages** → ton projet → **Settings** → **Delete project** ; **Zero Trust → Access → Applications** : supprime les deux applications ; **KV** : supprime l'espace `overclock`.
+- Cloudflare : **Workers & Pages** → ton projet → **Settings** → **Delete project**, et de même pour `overclock-rappels` ; **Zero Trust → Access → Applications** : supprime les deux applications ; **KV** : supprime l'espace `overclock`.
 - GitHub : ton fork → **Settings** → **Delete this repository**.
 - Tes données dans le téléphone restent là jusqu'à ce que tu supprimes l'appli ou fasses **Réglages → Données → Tout effacer**.
