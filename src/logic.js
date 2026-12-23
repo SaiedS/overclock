@@ -107,11 +107,21 @@ const L = (() => {
     return map;
   }
   const primeUnits = (s, cfg) => (dow(s) === 0 || dow(s) === 6 || ferie(s)) ? (cfg.primeMult ?? 2) : 1;
+  // ---------- Arrêt des comptes ----------
+  // cfg.clotures = { 'AAAA-MM': { date: dernier jour compté, prime: false si la prime d'astreinte n'est pas décalée } }
+  // Ce qui est daté après l'arrêt part sur la paie du mois suivant. Rien n'est réécrit dans les saisies : rouvrir le mois remet tout en place.
+  function cloture(cfg, m) { const c = cfg && cfg.clotures && Object.prototype.hasOwnProperty.call(cfg.clotures, m) ? cfg.clotures[m] : null; return c && typeof c.date === 'string' && monthOf(c.date) === m ? c : null; }
+  function payMonth(s, cfg, prime) { const m = monthOf(s), c = cloture(cfg, m); return c && s > c.date && !(prime && c.prime === false) ? addMonths(m, 1) : m; }
+  // Mois de paie d'une ligne : celui choisi à la main s'il y en a un, sinon celui de sa date en tenant compte des arrêts
+  function payOf(e, cfg) { return e.paieFixe || (e.paie && e.paie !== monthOf(e.date)) ? e.paie : payMonth(e.date, cfg); }
+  // Ce qu'il faut enregistrer pour que payOf redonne le mois choisi dans le formulaire
+  function paieField(date, choix, cfg) { const m = monthOf(date), auto = payMonth(date, cfg); return !choix || choix === auto ? { paie: m } : choix === m ? { paie: m, paieFixe: true } : { paie: choix }; }
+  function payPeriod(m, cfg) { const c = cloture(cfg, m), p = cloture(cfg, addMonths(m, -1)); return { from: p ? addDays(p.date, 1) : null, to: c ? c.date : null }; }
   function primeByMonth(dayMap, cfg) {
     const out = {}, days = {};
     for (const [s, who] of Object.entries(dayMap)) {
       if (who !== cfg.moi) continue;
-      const m = monthOf(s); out[m] = (out[m] || 0) + primeUnits(s, cfg) * (cfg.primeJour ?? 10); days[m] = (days[m] || 0) + 1;
+      const m = payMonth(s, cfg, true); out[m] = (out[m] || 0) + primeUnits(s, cfg) * (cfg.primeJour ?? 10); days[m] = (days[m] || 0) + 1;
     }
     return { prime: out, days };
   }
@@ -205,7 +215,9 @@ const L = (() => {
       hi: 'Bonjour,', intro: 'Voici le récapitulatif de mes heures supplémentaires pour ', week: 'Semaine du ', ast: '- Astreinte : ', over: ' sur la semaine : ', and: ' et ', h: (x, p) => fmtH(x) + ' majorée' + (x > 1 ? 's' : '') + ' à ' + p + ' %',
       tot: m => 'Total ' + m + ' (astreintes comprises)', th: (x, p) => '- ' + fmtH(x) + ' majorées à ' + p + ' %', bye: 'Merci,', wk: w => (+w.slice(8)) + ' ' + MOIS[+w.slice(5, 7) - 1]
     };
-    L2.push(T.hi, '', T.intro + monthLabel(rec.m) + (EN ? ':' : ' :'), '');
+    const P = payPeriod(rec.m, cfg), j = s => EN ? MOIS[+s.slice(5, 7) - 1] + ' ' + (+s.slice(8)) : (+s.slice(8) === 1 ? '1er' : +s.slice(8)) + ' ' + MOIS[+s.slice(5, 7) - 1];
+    const per = P.from && P.to ? (EN ? ' (from ' + j(P.from) + ' to ' + j(P.to) + ')' : ' (du ' + j(P.from) + ' au ' + j(P.to) + ')') : P.to ? (EN ? ' (accounts closed on ' + j(P.to) + ')' : ' (comptes arrêtés au ' + j(P.to) + ')') : P.from ? (EN ? ' (from ' + j(P.from) + ')' : ' (à partir du ' + j(P.from) + ')') : '';
+    L2.push(T.hi, '', T.intro + monthLabel(rec.m) + per + (EN ? ':' : ' :'), '');
     for (const w of rec.weeks) {
       L2.push(T.week + T.wk(w.week));
       let ast = 0;
@@ -228,6 +240,6 @@ const L = (() => {
     return L2.join('\n');
   }
 
-  return { LANG, LOC, CONVENTIONS, rules, ancienneteDays, hsYear, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, monthRecap, mailText };
+  return { LANG, LOC, CONVENTIONS, rules, ancienneteDays, hsYear, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, monthRecap, mailText, cloture, payMonth, payOf, paieField, payPeriod };
 })();
 if (typeof module !== 'undefined') module.exports = L;

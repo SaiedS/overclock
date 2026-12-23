@@ -12,7 +12,7 @@
   // Taux de majoration des heures sup selon la convention (ou l'accord) choisi
   const rate1 = () => L.rules(cfg()).taux1, rate2 = () => L.rules(cfg()).taux2, rl = n => 'à ' + (n === 1 ? rate1() : rate2()) + ' %';
   const arr = o => Object.entries(o).map(([id, v]) => Object.assign({ id }, v));
-  const data = () => ({ entries: arr(S.entries), conges: arr(S.conges), planning: arr(S.planning), primes: arr(S.primes || {}), bulletins: S.bulletins, cfg: cfg() });
+  const data = () => ({ entries: arr(S.entries).map(e => { const p = L.payOf(e, cfg()); return p === e.paie ? e : Object.assign({}, e, { paie: p }); }), conges: arr(S.conges), planning: arr(S.planning), primes: arr(S.primes || {}), bulletins: S.bulletins, cfg: cfg() });
   const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   // ---------- Stockage local (localStorage) ----------
@@ -172,7 +172,7 @@
     }
     const pl = (e.plages || []).filter(p => p[0]).map(L.fmtPlage).join(' / ');
     const desc = e.type === 'astreinte' ? [e.client, e.desc].filter(Boolean).join(' · ') : e.desc;
-    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + esc(e.type) + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + '</span></button>';
+    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + esc(e.type) + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + (L.payOf(e, cfg()) !== L.monthOf(e.date) ? '<small class="muted">' + esc('paie de ' + moisT(L.payOf(e, cfg()))) + '</small>' : '') + '</span></button>';
   }
 
   function vList() {
@@ -203,8 +203,8 @@
     const cpM = L.cpLedger(d.conges, c, m);
     const bul = S.bulletins[m];
     const pr = prime.prime[m] || 0;
-    let html = monthNav('month', m);
-    { const hs = arr(S.entries).filter(e => e.type === 'hs' && (e.paie || L.monthOf(e.date)) === m), no = hs.filter(e => e.autorise === 'non').reduce((s2, e) => s2 + (+e.duree || 0), 0), tbc = hs.filter(e => e.autorise === '').reduce((s2, e) => s2 + (+e.duree || 0), 0);
+    let html = monthNav('month', m) + cloCard(m);
+    { const hs = arr(S.entries).filter(e => e.type === 'hs' && L.payOf(e, cfg()) === m), no = hs.filter(e => e.autorise === 'non').reduce((s2, e) => s2 + (+e.duree || 0), 0), tbc = hs.filter(e => e.autorise === '').reduce((s2, e) => s2 + (+e.duree || 0), 0);
       if (no || tbc) html += '<section class="card rmd"><div>' + (no ? '⚠ ' + esc(L.fmtMin(no)) + ' d\'heures sup non autorisées par ton employeur : elles risquent de ne pas être payées. ' : '') + (tbc ? esc(L.fmtMin(tbc)) + ' d\'heures sup encore à faire valider.' : '') + '</div></section>'; }
     html += '<section class="card"><div class="grid3">' + stat(rl(1), L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat(rl(2), L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + stat('Prime astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j') + '</div>' +
       '<div class="hrow muted">Taux horaire ' + esc(rec.taux.toLocaleString(L.LOC)) + ' € · HS ' + rate1() + ' % ' + esc(rec.eur25.toLocaleString(L.LOC)) + ' € · HS ' + rate2() + ' % ' + esc(rec.eur50.toLocaleString(L.LOC)) + ' €</div>' +
@@ -443,7 +443,7 @@
     const lignes = rec.list.map(e => { const r = rec.maj[e.id] || {}; return { date: e.date, type: e.type === 'hs' ? 'Heure sup' : 'Astreinte', semaine: r.week, plages: (e.plages || []).filter(p => p[0]).map(p => p[0] + '-' + (p[1] || '?')).join(' / '), duree_h: e.duree / 60, effectif_min: e.type === 'astreinte' ? (e.effMin ?? null) : null, h25: r.h25 || 0, h50: r.h50 || 0, client: e.client || '', collegue: e.collegue || '', statut: e.statut || '', priorite: e.prio || '', description: e.desc || '' }; });
     const first = m + '-01', last = L.addDays(L.addMonths(m, 1) + '-01', -1);
     const conges = []; for (const cg of d.conges) for (const x of L.congeDays(cg, c)) if (x.date >= first && x.date <= last) conges.push({ date: x.date, type: kindLabel[cg.kind] || cg.kind, demi: cg.demi === 'matin' ? 'Matin' : cg.demi === 'aprem' ? 'Après-midi' : '', jours: cg.kind === 'cp' ? x.val : x.raw, note: cg.note || '' });
-    const astreinte = []; for (let x = first; x <= last; x = L.addDays(x, 1)) if (dayMap[x] === c.moi) astreinte.push({ date: x, jour: L.JOURS[L.dow(x)], ferie: L.ferie(x) || '', coefficient: L.primeUnits(x, c), prime: L.primeUnits(x, c) * c.primeJour });
+    const astreinte = []; for (let x = L.addMonths(m, -1) + '-01'; x <= last; x = L.addDays(x, 1)) if (dayMap[x] === c.moi && L.payMonth(x, c, true) === m) astreinte.push({ date: x, jour: L.JOURS[L.dow(x)], ferie: L.ferie(x) || '', coefficient: L.primeUnits(x, c), prime: L.primeUnits(x, c) * c.primeJour });
     const primes = primesOf(m).map(p => ({ libelle: p.label, montant: +p.montant || 0 }));
     return { mois: m, libelle: L.monthLabel(m), taux_horaire: rec.taux, taux_hs25: rec.eur25, taux_hs50: rec.eur50, heures_25: rec.h25, heures_50: rec.h50, montant_hs: rec.montantHS, prime_astreinte: pr, primes_exceptionnelles: primes, estimation: net, bulletin: b || null, lignes, conges, astreinte, mail: L.mailText(rec, c) };
   }
@@ -1024,7 +1024,7 @@
           toast('Envoi de la facture…');
           try { fac = await uploadDoc(newFile, { kind: 'facture', title: fv(form, 'nature'), date: fv(form, 'date'), montant }); } catch (e) { toast(e.message, true); return false; }
         }
-        const nid = noteId || noteForMonth(L.monthOf(fv(form, 'date')));
+        const nid = noteId || noteForMonth(L.payMonth(fv(form, 'date'), cfg()));
         const note = Object.assign({ lignes: [] }, S.ndf[nid]); note.lignes = (note.lignes || []).slice();
         const line = { id: l.id || newId('l'), cat: fv(form, 'cat'), date: fv(form, 'date'), nature: fv(form, 'nature'), montant: Math.round(montant * 100) / 100, facture: fac || null, papier: form.elements.papier.checked };
         if (idx != null && noteId) note.lignes[idx] = line; else note.lignes.push(line);
@@ -1092,7 +1092,7 @@
       else if (a === 'aboAdd') { const ab = (cfg().abos || []).find(x => x.label === k); const due = abosDus().find(x => x.label === k); formLigne(null, null, { cat: 'autre', nature: ab.label, montant: ab.montant, date: due ? due.date : L.todayISO() }); }
       else if (a === 'ndfOpen') { ui.ndfOpen = k; render(); $('#view').scrollTop = 0; }
       else if (a === 'ndfBack') { ui.ndfOpen = null; render(); }
-      else if (a === 'lgAdd') formLigne(id, null, { date: n.mois + (L.monthOf(L.todayISO()) === n.mois ? L.todayISO().slice(7) : '-01') });
+      else if (a === 'lgAdd') formLigne(id, null, { date: L.payMonth(L.todayISO(), cfg()) === n.mois ? L.todayISO() : n.mois + '-01' });
       else if (a === 'lgEdit') formLigne(id, +k);
       else if (a === 'lgFac') {
         const file = await pickFile(); if (!file) return;
@@ -1369,12 +1369,65 @@
     f.elements.txt.addEventListener('input', pv);
   }
 
-  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'ptChoice', 'ptDay', 'rtabGo', 'rmdX', 'ics', 'newForm', 'paste']);
+  // ===================== Arrêt des comptes =====================
+  const moisT = m => L.MOIS[+m.slice(5) - 1];
+  // Dépenses des notes pas encore remises, datées après l'arrêt : à déplacer vers la note du mois suivant
+  function fraisApres(m, date) { const out = []; for (const n of arr(S.ndf || {})) if (n.mois === m && n.statut !== 'remise') (n.lignes || []).forEach(l => { if (l.date > date) out.push({ note: n.id, l }); }); return out; }
+  function cloImpact(m, date, prime) {
+    const c = Object.assign({}, cfg(), { clotures: Object.assign({}, cfg().clotures || {}, { [m]: { date, prime } }) }), es = arr(S.entries).filter(e => L.monthOf(e.date) === m && e.date > date && L.payOf(e, c) !== m);
+    const dm = L.planningDays(arr(S.planning)), me = cfg().moi, js = prime === false ? [] : Object.keys(dm).filter(d => dm[d] === me && L.monthOf(d) === m && d > date);
+    return { es, min: es.reduce((s, e) => s + (+e.duree || 0), 0), js, pr: js.reduce((s, d) => s + L.primeUnits(d, c) * (c.primeJour ?? 10), 0), fr: fraisApres(m, date) };
+  }
+  const impactHTML = (x, sansFrais) => '<div class="row"><span class="rm">' + esc('Heures sup et astreintes') + '</span><span class="rv">' + esc(x.es.length ? L.fmtMin(x.min) : '–') + '</span></div>' +
+    '<div class="row"><span class="rm">' + esc('Prime d\'astreinte') + '</span><span class="rv">' + esc(x.js.length ? L.fmtEur(x.pr) : '–') + (x.js.length ? '<small>' + esc(x.js.length + ' j') + '</small>' : '') + '</span></div>' +
+    (sansFrais ? '' : '<div class="row"><span class="rm">' + esc('Dépenses en note de frais') + '</span><span class="rv">' + esc(x.fr.length ? L.fmtEur(x.fr.reduce((s, f) => s + (+f.l.montant || 0), 0)) : '–') + '</span></div>');
+  function cloCard(m) {
+    const c = L.cloture(cfg(), m), P = L.payPeriod(m, cfg()), next = L.addMonths(m, 1);
+    const from = P.from ? '<p class="small muted">' + esc('Ce mois reprend aussi ce qui date d\'après l\'arrêt précédent, depuis le ' + L.dayMonth(P.from) + '.') + '</p>' : '';
+    if (!c) return '<section class="card"><div class="ct">Comptes du mois<span class="ctr"><span>Ouverts</span></span></div>' + from + '<p class="small muted">' + esc('Si la comptabilité s\'arrête avant la fin du mois, indique le dernier jour compté : la suite passera sur la paie suivante.') + '</p><div class="btns"><button class="btn sm" data-act="clo" data-k="' + m + '">Arrêter les comptes</button></div></section>';
+    return '<section class="card"><div class="ct">Comptes du mois<span class="ctr"><b>' + esc('Arrêtés au ' + L.dayMonth(c.date)) + '</b></span></div>' + from + '<p class="small">' + esc('Reporté sur la paie de ' + L.monthLabel(next) + ' :') + '</p>' + impactHTML(cloImpact(m, c.date, c.prime), !fraisApres(m, c.date).length) +
+      (fraisApres(m, c.date).length ? '<div class="btns"><button class="btn sm" data-act="cloFrais" data-k="' + m + '">Déplacer les dépenses</button></div>' : '') +
+      '<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="cloVoir" data-k="' + next + '">Voir le mois suivant</button><button class="btn sm" data-act="clo" data-k="' + m + '">Modifier</button><button class="btn sm" data-act="cloDel" data-k="' + m + '">Rouvrir</button></div></section>';
+  }
+  function cloForm(m) {
+    const c = L.cloture(cfg(), m), first = m + '-01', last = L.addDays(L.addMonths(m, 1) + '-01', -1), td = L.todayISO(), next = L.addMonths(m, 1);
+    const f = openSheet('Arrêter les comptes', '<p class="small muted">' + esc('Tout ce qui est daté jusqu\'à ce jour reste sur ' + L.monthLabel(m) + '. Tout ce qui vient après passe sur ' + L.monthLabel(next) + ', dans l\'appli comme dans le mail.') + '</p>' +
+      fld('Dernier jour compté (inclus)', '<input type="date" name="date" required min="' + first + '" max="' + last + '" value="' + esc(c ? c.date : td >= first && td <= last ? td : last) + '">') +
+      '<label class="tgl"><input type="checkbox" name="prime"' + (c && c.prime === false ? '' : ' checked') + '><span><b>Décaler aussi la prime d\'astreinte</b><small>Décoche si elle est payée sur le mois entier.</small></span></label>' +
+      '<p style="margin:16px 0 4px"><b>' + esc('Passera sur ' + L.monthLabel(next)) + '</b></p><div id="cloPv"></div>', async form => {
+        const date = fv(form, 'date'); if (!date || L.monthOf(date) !== m) { toast('Choisis un jour de ce mois', true); return false; }
+        const nc = Object.assign({}, cfg(), { clotures: Object.assign({}, cfg().clotures || {}, { [m]: { date, prime: form.elements.prime.checked } }) });
+        if (await write('config', 'main', nc) === false) return false;
+        S.cfg = nc; render(); if (fraisApres(m, date).length) await cloFrais(m);
+        toast('Comptes arrêtés : la suite passe sur le mois suivant'); return true;
+      });
+    const pv = () => { const d = fv(f, 'date'); f.querySelector('#cloPv').innerHTML = d && L.monthOf(d) === m ? impactHTML(cloImpact(m, d, f.elements.prime.checked)) : ''; };
+    f.addEventListener('input', pv); f.addEventListener('change', pv); pv();
+  }
+  async function cloFrais(m) {
+    const c = L.cloture(cfg(), m), next = L.addMonths(m, 1), mv = c ? fraisApres(m, c.date) : []; if (!mv.length) return;
+    if (!await ask('Déplacer ' + mv.length + ' dépense' + (mv.length > 1 ? 's' : '') + ' vers la note de frais de ' + L.monthLabel(next) + ' ?', 'Déplacer')) return;
+    const nid = noteForMonth(next), dest = Object.assign({}, S.ndf[nid]); dest.lignes = (dest.lignes || []).concat(mv.map(x => x.l));
+    if (await write('ndf', nid, dest) === false) return; // copie d'abord, retrait ensuite : aucune dépense perdue en cas d'échec
+    for (const id of new Set(mv.map(x => x.note))) { const n = Object.assign({}, S.ndf[id]); n.lignes = (n.lignes || []).filter(l => !(l.date > c.date)); await write('ndf', id, n); }
+    for (const x of mv) if (x.l.facture && S.docs[x.l.facture]) await write('docs', x.l.facture, Object.assign({}, S.docs[x.l.facture], { ndf: nid }));
+    render();
+  }
+  async function cloDel(m) {
+    if (!await ask('Rouvrir les comptes de ' + L.monthLabel(m) + ' ? Les heures et la prime reviennent sur ce mois. Les dépenses déjà déplacées restent où elles sont.', 'Rouvrir')) return;
+    const cl = Object.assign({}, cfg().clotures || {}); delete cl[m]; saveCfg({ clotures: cl });
+  }
+
+  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'ptChoice', 'ptDay', 'rtabGo', 'rmdX', 'ics', 'newForm', 'paste', 'clo', 'cloDel', 'cloFrais', 'cloVoir']);
   async function pointAction(a, k) {
     const day = L.todayISO();
     if (a === 'pt') return ptPush(k);
     if (a === 'ptEdit') return ptEdit(k || day);
     if (a === 'ptHist') return ptHist();
+    if (a === 'clo') return cloForm(k);
+    if (a === 'cloDel') return cloDel(k);
+    if (a === 'cloFrais') return cloFrais(k);
+    if (a === 'cloVoir') { ui.month = k; saveUI(); render(); $('#view').scrollTop = 0; return; }
     if (a === 'ptChoice') { const [ch, d] = k.split(':'); return setChoice(ch, d); }
     if (a === 'ptDay') return openDay(k);
     if (a === 'rtabGo') { ui.view = 'recap'; ui.recapTab = k; ui.month = L.monthOf(L.todayISO()); saveUI(); render(); $('#view').scrollTop = 0; return; }
@@ -1911,9 +1964,14 @@
     f.addEventListener('input', ev => { if (/^p[ab]\d/.test(ev.target.name) || ev.target.name === 'date') onChange(ev); });
   }
   function paieAuto(f) { // le mois de paie suit la date tant qu'il n'a pas été modifié à la main
-    const p = f.elements.paie; let touched = p.value && p.value !== L.monthOf(fv(f, 'date') || L.todayISO());
-    p.addEventListener('input', () => touched = true);
-    f.elements.date.addEventListener('change', () => { if (!touched && f.elements.date.value) p.value = L.monthOf(f.elements.date.value); });
+    const p = f.elements.paie, auto = () => L.payMonth(fv(f, 'date') || L.todayISO(), cfg()); let touched = p.value && p.value !== auto();
+    const info = document.createElement('small'); info.className = 'warn'; p.parentElement.append(info);
+    const say = () => {
+      const d = fv(f, 'date') || L.todayISO(), m = L.monthOf(d), c = L.cloture(cfg(), m), nx = L.monthLabel(L.addMonths(m, 1));
+      info.textContent = !c ? '' : d > c.date ? (p.value === m ? '' : 'Comptes arrêtés au ' + L.dayMonth(c.date) + ' : cette ligne passe sur ' + L.monthLabel(p.value || auto()) + '.') : L.todayISO() > c.date && p.value === m ? 'Comptes arrêtés au ' + L.dayMonth(c.date) + ' : choisis ' + nx + ' si cette ligne n\'était pas dans le récap envoyé.' : '';
+    };
+    p.addEventListener('input', () => { touched = true; say(); });
+    f.elements.date.addEventListener('change', () => { if (!touched && f.elements.date.value) p.value = auto(); say(); }); say();
   }
 
   function formHS(id, e) {
@@ -1925,13 +1983,13 @@
       '<div class="preview" id="hsprev"></div><div class="quick"><button type="button" class="chip" data-q="exact">Durée exacte</button><button type="button" class="chip" data-q="down">Heure inférieure</button><button type="button" class="chip" data-q="up">Heure entamée</button></div>' +
       fld('Autorisée par ton employeur ?', '<select name="autorise">' + [['', 'À confirmer'], ['oui', 'Oui, demandée ou autorisée'], ['non', 'Non']].map(([v, l]) => '<option value="' + esc(v) + '"' + ((e.autorise ?? (id ? 'oui' : '')) === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>', HS_AUTH_HELP) +
       fld('Description', '<textarea name="desc" rows="3">' + esc(e.desc) + '</textarea>') +
-      fld('Mois de paie', '<input type="month" name="paie" value="' + esc(e.paie || L.monthOf(e.date)) + '">', 'Change-le si la ligne doit partir sur un autre récap.'),
+      fld('Mois de paie', '<input type="month" name="paie" value="' + esc(L.payOf(e, cfg())) + '">', 'Change-le si la ligne doit partir sur un autre récap.'),
       async form => {
         const pl = readPlages(form); const auto = L.plagesMin(pl); const dur = parseDur(fv(form, 'duree')) ?? auto;
         if (!dur) { toast('Indique une plage ou une durée', true); return false; }
         const au = fv(form, 'autorise');
         if (au === 'non' && e.autorise !== 'non' && !(await ask('Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. La noter quand même ?', 'La noter quand même'))) return false;
-        const obj = { type: 'hs', autorise: au, date: fv(form, 'date'), plages: pl, duree: dur, desc: fv(form, 'desc'), paie: fv(form, 'paie') || L.monthOf(fv(form, 'date')), source: e.source || 'appli' };
+        const obj = { type: 'hs', autorise: au, date: fv(form, 'date'), plages: pl, duree: dur, desc: fv(form, 'desc'), source: e.source || 'appli', ...L.paieField(fv(form, 'date'), fv(form, 'paie'), cfg()) };
         const eid = id || newId('h'), ok = await write('entries', eid, obj); if (ok) { const b = dayBal(obj.date), left = b.over - (b.hsMin - (arr(S.entries).find(x => x.id === eid) ? +(arr(S.entries).find(x => x.id === eid).duree) || 0 : 0)) - dur; toast(b.done && b.ch === 'cree' && left > 0 ? 'Heure sup enregistrée · le reste (' + L.fmtMin(left) + ') va dans ton temps de travail' : 'Heure sup enregistrée'); } return ok !== false;
       }, id ? () => write('entries', id, null) : null);
     let durTouched = !!id;
@@ -1962,13 +2020,13 @@
       '<div class="g2">' + fld('Contact', '<input name="contact" value="' + esc(e.contact) + '">') + fld('Téléphone', '<input name="tel" inputmode="tel" value="' + esc(e.tel) + '">') + '</div>' +
       '<div class="g2">' + fld('Collègue', '<input name="collegue" value="' + esc(e.collegue) + '">') + fld('Ses heures', '<input name="collH" value="' + esc(e.collH) + '">') + '</div>' +
       fld('Description', '<textarea name="desc" rows="4">' + esc(e.desc) + '</textarea>') +
-      fld('Mois de paie', '<input type="month" name="paie" value="' + esc(e.paie || L.monthOf(e.date)) + '">'),
+      fld('Mois de paie', '<input type="month" name="paie" value="' + esc(L.payOf(e, cfg())) + '">'),
       async form => {
         const effMin = parseDur(fv(form, 'eff')); const pl = readPlages(form);
         const eff = effMin ?? L.plagesMin(pl);
         let compt = fv(form, 'compt') !== '' ? +fv(form, 'compt') : Math.max(1, Math.ceil(eff / 60));
         if (!eff && !compt) { toast('Indique ton temps effectif', true); return false; }
-        const obj = { type: 'astreinte', date: fv(form, 'date'), plages: pl, effMin: eff, duree: Math.round(compt * 60), statut: fv(form, 'statut'), prio: fv(form, 'prio'), client: fv(form, 'client'), contact: fv(form, 'contact'), tel: fv(form, 'tel'), collegue: fv(form, 'collegue'), collH: fv(form, 'collH'), desc: fv(form, 'desc'), paie: fv(form, 'paie') || L.monthOf(fv(form, 'date')), source: e.source || 'appli' };
+        const obj = { type: 'astreinte', date: fv(form, 'date'), plages: pl, effMin: eff, duree: Math.round(compt * 60), statut: fv(form, 'statut'), prio: fv(form, 'prio'), client: fv(form, 'client'), contact: fv(form, 'contact'), tel: fv(form, 'tel'), collegue: fv(form, 'collegue'), collH: fv(form, 'collH'), desc: fv(form, 'desc'), source: e.source || 'appli', ...L.paieField(fv(form, 'date'), fv(form, 'paie'), cfg()) };
         const ok = await write('entries', id || newId('a'), obj); if (ok) toast('Astreinte enregistrée'); return ok !== false;
       }, id ? () => write('entries', id, null) : null);
     let comptTouched = !!id, effTouched = !!id;
