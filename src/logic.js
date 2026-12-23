@@ -108,10 +108,10 @@ const L = (() => {
   }
   const primeUnits = (s, cfg) => (dow(s) === 0 || dow(s) === 6 || ferie(s)) ? (cfg.primeMult ?? 2) : 1;
   // ---------- Arrêt des comptes ----------
-  // cfg.clotures = { 'AAAA-MM': { date: dernier jour compté, prime: false si la prime d'astreinte n'est pas décalée } }
+  // cfg.clotures = { 'AAAA-MM': { date: dernier jour compté, prime: true si la prime d'astreinte est décalée aussi } }
   // Ce qui est daté après l'arrêt part sur la paie du mois suivant. Rien n'est réécrit dans les saisies : rouvrir le mois remet tout en place.
   function cloture(cfg, m) { const c = cfg && cfg.clotures && Object.prototype.hasOwnProperty.call(cfg.clotures, m) ? cfg.clotures[m] : null; return c && typeof c.date === 'string' && monthOf(c.date) === m ? c : null; }
-  function payMonth(s, cfg, prime) { const m = monthOf(s), c = cloture(cfg, m); return c && s > c.date && !(prime && c.prime === false) ? addMonths(m, 1) : m; }
+  function payMonth(s, cfg, prime) { const m = monthOf(s), c = cloture(cfg, m); return c && s > c.date && !(prime && !c.prime) ? addMonths(m, 1) : m; }
   // Mois de paie d'une ligne : celui choisi à la main s'il y en a un, sinon celui de sa date en tenant compte des arrêts
   function payOf(e, cfg) { return e.paieFixe || (e.paie && e.paie !== monthOf(e.date)) ? e.paie : payMonth(e.date, cfg); }
   // Ce qu'il faut enregistrer pour que payOf redonne le mois choisi dans le formulaire

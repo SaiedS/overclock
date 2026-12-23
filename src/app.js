@@ -1375,11 +1375,11 @@
   function fraisApres(m, date) { const out = []; for (const n of arr(S.ndf || {})) if (n.mois === m && n.statut !== 'remise') (n.lignes || []).forEach(l => { if (l.date > date) out.push({ note: n.id, l }); }); return out; }
   function cloImpact(m, date, prime) {
     const c = Object.assign({}, cfg(), { clotures: Object.assign({}, cfg().clotures || {}, { [m]: { date, prime } }) }), es = arr(S.entries).filter(e => L.monthOf(e.date) === m && e.date > date && L.payOf(e, c) !== m);
-    const dm = L.planningDays(arr(S.planning)), me = cfg().moi, js = prime === false ? [] : Object.keys(dm).filter(d => dm[d] === me && L.monthOf(d) === m && d > date);
+    const dm = L.planningDays(arr(S.planning)), me = cfg().moi, js = !prime ? [] : Object.keys(dm).filter(d => dm[d] === me && L.monthOf(d) === m && d > date);
     return { es, min: es.reduce((s, e) => s + (+e.duree || 0), 0), js, pr: js.reduce((s, d) => s + L.primeUnits(d, c) * (c.primeJour ?? 10), 0), fr: fraisApres(m, date) };
   }
   const impactHTML = (x, sansFrais) => '<div class="row"><span class="rm">' + esc('Heures sup et astreintes') + '</span><span class="rv">' + esc(x.es.length ? L.fmtMin(x.min) : '–') + '</span></div>' +
-    '<div class="row"><span class="rm">' + esc('Prime d\'astreinte') + '</span><span class="rv">' + esc(x.js.length ? L.fmtEur(x.pr) : '–') + (x.js.length ? '<small>' + esc(x.js.length + ' j') + '</small>' : '') + '</span></div>' +
+    '<div class="row"><span class="rm">' + esc('Prime d\'astreinte') + '</span><span class="rv">' + esc(x.js.length ? L.fmtEur(x.pr) : 'reste sur ce mois') + (x.js.length ? '<small>' + esc(x.js.length + ' j') + '</small>' : '') + '</span></div>' +
     (sansFrais ? '' : '<div class="row"><span class="rm">' + esc('Dépenses en note de frais') + '</span><span class="rv">' + esc(x.fr.length ? L.fmtEur(x.fr.reduce((s, f) => s + (+f.l.montant || 0), 0)) : '–') + '</span></div>');
   function cloCard(m) {
     const c = L.cloture(cfg(), m), P = L.payPeriod(m, cfg()), next = L.addMonths(m, 1);
@@ -1391,9 +1391,11 @@
   }
   function cloForm(m) {
     const c = L.cloture(cfg(), m), first = m + '-01', last = L.addDays(L.addMonths(m, 1) + '-01', -1), td = L.todayISO(), next = L.addMonths(m, 1);
+    // La prime reste sur son mois, sauf si on l'a décalée au dernier arrêt
+    const cl = cfg().clotures || {}, dern = Object.keys(cl).sort().pop(), primeSuit = !!((c || cl[dern] || {}).prime);
     const f = openSheet('Arrêter les comptes', '<p class="small muted">' + esc('Tout ce qui est daté jusqu\'à ce jour reste sur ' + L.monthLabel(m) + '. Tout ce qui vient après passe sur ' + L.monthLabel(next) + ', dans l\'appli comme dans le mail.') + '</p>' +
       fld('Dernier jour compté (inclus)', '<input type="date" name="date" required min="' + first + '" max="' + last + '" value="' + esc(c ? c.date : td >= first && td <= last ? td : last) + '">') +
-      '<label class="tgl"><input type="checkbox" name="prime"' + (c && c.prime === false ? '' : ' checked') + '><span><b>Décaler aussi la prime d\'astreinte</b><small>Décoche si elle est payée sur le mois entier.</small></span></label>' +
+      '<label class="tgl"><input type="checkbox" name="prime"' + (primeSuit ? ' checked' : '') + '><span><b>Décaler aussi la prime d\'astreinte</b><small>Laisse décoché si elle est payée d\'avance, sur le mois entier.</small></span></label>' +
       '<p style="margin:16px 0 4px"><b>' + esc('Passera sur ' + L.monthLabel(next)) + '</b></p><div id="cloPv"></div>', async form => {
         const date = fv(form, 'date'); if (!date || L.monthOf(date) !== m) { toast('Choisis un jour de ce mois', true); return false; }
         const nc = Object.assign({}, cfg(), { clotures: Object.assign({}, cfg().clotures || {}, { [m]: { date, prime: form.elements.prime.checked } }) });
