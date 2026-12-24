@@ -514,7 +514,7 @@
   const trCsv = line => L.LANG === 'fr' ? line : line.split(';').map(c => /^".*"$/.test(c) ? '"' + t(c.slice(1, -1).replace(/""/g, '"')).replace(/"/g, '""') + '"' : t(c)).join(';');
   const b0 = (b, k) => b && b[k] !== undefined && b[k] !== '' ? +b[k] : null;
 
-  const FRAIS_ACTS = new Set(['bulDl', 'bulAll', 'ndfAdd', 'aboAdd', 'ndfOpen', 'ndfBack', 'lgAdd', 'lgEdit', 'lgFac', 'ndfPdf', 'ndfXlsx', 'ndfOds', 'ndfRem', 'ndfUnrem', 'ndfDel', 'docF', 'docOpen', 'docAdd']);
+  const FRAIS_ACTS = new Set(['bulDl', 'bulAll', 'ndfAdd', 'aboAdd', 'ndfOpen', 'ndfBack', 'lgAdd', 'lgEdit', 'lgFac', 'ndfPdf', 'ndfXlsx', 'ndfOds', 'ndfRem', 'ndfUnrem', 'ndfDel', 'docF', 'docOpen', 'docAdd', 'docNote', 'ndfImp']);
   // ================= Notes de frais, documents, demandes de congé =================
   const CAT = { client: 'Repas clientèle – prospection', mission: 'Frais de mission (repas interne, déplacement)', autre: 'Autres frais professionnels' };
   const CAT_S = { client: 'Repas client', mission: 'Mission', autre: 'Autres frais' };
@@ -990,7 +990,7 @@
     html += '</section>';
     html += '<section class="card"><div class="ct">Imprimer et remettre</div>' +
       (miss ? '<p class="warn small">' + miss + ' dépense' + (miss > 1 ? 's' : '') + ' sans facture : ajoute-la ou coche « facture papier » avant de remettre la note.</p>' : '<p class="ok small">Toutes les factures sont là.</p>') +
-      '<div class="btns"><button class="btn pri" data-act="ndfPdf">PDF à imprimer</button><button class="btn" data-act="ndfXlsx">Fichier Excel</button>' + (MOD && MOD.ndf && MOD.ndf.ods ? '<button class="btn" data-act="ndfOds">Fichier .ods</button>' : '') + (n.pdf && S.docs[n.pdf] ? '<button class="btn" data-view="' + esc(n.pdf) + '">Copie archivée</button>' : '') + '</div>' +
+      '<div class="btns"><button class="btn pri" data-act="ndfPdf">PDF à imprimer</button><button class="btn" data-act="ndfXlsx">Fichier Excel</button>' + (MOD && MOD.ndf && MOD.ndf.ods ? '<button class="btn" data-act="ndfOds">Fichier .ods</button>' : '') + (n.pdf && S.docs[n.pdf] ? '<button class="btn" data-view="' + esc(n.pdf) + '">Copie archivée</button>' : '<button class="btn" data-act="ndfImp">Ajouter le PDF déjà remis</button>') + '</div>' +
       '<small class="muted">Le PDF contient la note de frais suivie des factures. Une copie est gardée dans Docs.</small>' +
       '<div class="btns" style="margin-top:12px">' + (rem ? '<button class="btn" data-act="ndfUnrem">Annuler la remise (' + esc(dFr(n.remise)) + ')</button>' : '<button class="btn pri" data-act="ndfRem">Remise à ' + esc(cfg().remiseA || 'la comptabilité') + ' aujourd\'hui</button>') + '</div>' +
       '<div class="btns" style="margin-top:12px"><button class="btn danger" data-act="ndfDel">Supprimer la note</button></div></section>';
@@ -1045,8 +1045,10 @@
   function vDocs() {
     const all = arr(S.docs || {}).sort((a, b) => ((b.date || '') + b.createdAt) < ((a.date || '') + a.createdAt) ? -1 : 1);
     const k = ui.docFilter || 'all', q = (ui.docQ || '').toLowerCase();
+    // Notes de frais dont le PDF n'existe pas encore : affichées aussi, pour ne pas avoir l'air perdues
+    const notesSans = arr(S.ndf || {}).filter(n => !(n.pdf && S.docs[n.pdf])).sort((a, b) => (b.mois + (b.date || '')) < (a.mois + (a.date || '')) ? -1 : 1);
     const list = all.filter(d => (k === 'all' || d.kind === k) && (!q || (d.title + ' ' + (d.fileName || '')).toLowerCase().includes(q)));
-    const chip = (kk, l) => '<button class="chip ' + (k === kk ? 'on' : '') + '" data-act="docF" data-k="' + esc(kk) + '">' + l + ' <small>' + (kk === 'all' ? all.length : all.filter(d => d.kind === kk).length) + '</small></button>';
+    const chip = (kk, l) => '<button class="chip ' + (k === kk ? 'on' : '') + '" data-act="docF" data-k="' + esc(kk) + '">' + l + ' <small>' + (kk === 'all' ? all.length : all.filter(d => d.kind === kk).length + (kk === 'ndf' ? notesSans.length : 0)) + '</small></button>';
     let html = '<div class="chips">' + chip('all', 'Tout') + chip('facture', 'Factures') + chip('ndf', 'Notes de frais') + chip('conge', 'Congés') + chip('bulletin', 'Bulletins') + chip('autre', 'Autres') + '</div>';
     html += '<div class="g2" style="align-items:end"><label class="fld" style="margin:0"><span>Rechercher</span><input data-act="docQ" value="' + esc(ui.docQ || '') + '" placeholder="facture, congé…"></label><button class="btn" data-act="docAdd">+ Ajouter</button></div>';
     // congés sans demande
@@ -1057,7 +1059,17 @@
       const link = d.kind === 'facture' && d.ndf && S.ndf[d.ndf] ? 'Note de ' + moisNom(S.ndf[d.ndf].mois).toLowerCase() : d.kind === 'conge' ? ((d.congeIds || []).length + ' congé' + ((d.congeIds || []).length > 1 ? 's' : '') + ' lié' + ((d.congeIds || []).length > 1 ? 's' : '')) : '';
       html += '<button class="row" data-act="docOpen" data-k="' + esc(d.id) + '"><span class="tag ' + ({ facture: 't-hs', ndf: 't-pr', conge: 't-cg', bulletin: 't-astreinte' }[d.kind] || 't-oth') + '">' + esc(KIND[d.kind] || 'Autre') + '</span><span class="rm"><b>' + esc(d.title || d.fileName) + '</b><small>' + esc(dFr(d.date)) + (d.size ? ' · ' + esc(fmtSize(d.size)) : '') + (link ? ' · ' + esc(link) : '') + '</small></span><span class="rv">' + ((d.contentType || '').includes('pdf') ? 'PDF' : 'Image') + '</span></button>';
     }
+    if (k === 'ndf') {
+      const vis = notesSans.filter(n => !q || ('note de frais ' + moisNom(n.mois) + ' ' + n.mois.slice(0, 4)).toLowerCase().includes(q));
+      if (vis.length) html += '<p style="margin:18px 0 4px"><b>Sans PDF pour l\'instant</b></p>' + vis.map(n => '<button class="row" data-act="docNote" data-k="' + esc(n.id) + '"><span class="tag t-oth">Note de frais</span><span class="rm"><b>' + esc(moisNom(n.mois) + ' ' + n.mois.slice(0, 4)) + '</b><small>' + esc(dFr(n.date)) + ' · <span>PDF pas encore créé</span></small></span><span class="rv">' + esc(eur(noteTotal(n)) + ' €') + '</span></button>').join('');
+    }
     return html;
+  }
+  async function notePdfAjout(id) {
+    const n = S.ndf[id], file = await pickFile(); if (!n || !file) return;
+    toast('Envoi du fichier…');
+    const did = await uploadDoc(file, { kind: 'ndf', title: 'Note de frais ' + moisNom(n.mois).toLowerCase() + ' ' + n.mois.slice(0, 4), date: n.date || n.mois + '-01', ndf: id, importe: true });
+    const o = Object.assign({}, S.ndf[id], { pdf: did }); delete o.id; await write('ndf', id, o); toast('PDF ajouté à la note');
   }
   function openDoc(id) {
     const d = S.docs[id]; if (!d) return;
@@ -1108,7 +1120,7 @@
         openViewer({ bytes, contentType: 'application/pdf', title: 'Note de frais ' + moisNom(n.mois).toLowerCase() + ' ' + n.mois.slice(0, 4), fileName: ndfName(n, 'pdf') });
         try { // copie archivée dans Docs
           const as = await getAssets();
-          if (as) {
+          if (as && !(n.pdf && S.docs[n.pdf] && S.docs[n.pdf].importe)) { // jamais à la place de l'original ajouté à la main
             const old = n.pdf && S.docs[n.pdf];
             const r = await as.upload(new Blob([bytes], { type: 'application/pdf' }), { type: 'application/pdf' });
             const did = n.pdf && old ? n.pdf : newId('d');
@@ -1131,6 +1143,8 @@
       else if (a === 'ndfUnrem') { const nn = Object.assign({}, n, { statut: 'brouillon' }); delete nn.remise; delete nn.id; await write('ndf', id, nn); }
       else if (a === 'ndfDel') { if (await ask('Supprimer cette note de frais ? Les factures restent dans Docs.', 'Supprimer')) { await write('ndf', id, null); ui.ndfOpen = null; render(); } }
       else if (a === 'docF') { ui.docFilter = k; render(); }
+      else if (a === 'docNote') { ui.view = 'frais'; ui.ndfOpen = k; saveUI(); render(); $('#view').scrollTop = 0; }
+      else if (a === 'ndfImp') await notePdfAjout(id);
       else if (a === 'bulDl') { const d = S.docs[k]; if (d) dlDoc(d); }
       else if (a === 'bulAll') { ui.view = 'docs'; ui.docFilter = 'bulletin'; ui.docQ = ''; saveUI(); render(); $('#view').scrollTop = 0; }
       else if (a === 'docOpen') openDoc(k);
