@@ -1434,13 +1434,14 @@
     const cl = Object.assign({}, cfg().clotures || {}); delete cl[m]; saveCfg({ clotures: cl });
   }
 
-  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'ptChoice', 'ptDay', 'rtabGo', 'rmdX', 'ics', 'newForm', 'paste', 'clo', 'cloDel', 'cloFrais', 'cloVoir']);
+  const POINT_ACTS = new Set(['pt', 'ptEdit', 'ptHist', 'ptHS', 'ptHSno', 'ptChoice', 'ptDay', 'rtabGo', 'rmdX', 'ics', 'newForm', 'paste', 'clo', 'cloDel', 'cloFrais', 'cloVoir', 'reste']);
   async function pointAction(a, k) {
     const day = L.todayISO();
     if (a === 'pt') return ptPush(k);
     if (a === 'ptEdit') return ptEdit(k || day);
     if (a === 'ptHist') return ptHist();
     if (a === 'clo') return cloForm(k);
+    if (a === 'reste') { const i = k.indexOf(':'); return poseReste(k.slice(0, i), k.slice(i + 1).split(',')); }
     if (a === 'cloDel') return cloDel(k);
     if (a === 'cloFrais') return cloFrais(k);
     if (a === 'cloVoir') { ui.month = k; saveUI(); render(); $('#view').scrollTop = 0; return; }
@@ -1498,25 +1499,48 @@
     const p = (S.pointage || {})[iso], c = ptCalc(p, iso === L.todayISO()), exp = dayExpected(iso);
     const done = c.st === 'out', delta = c.work - exp, over = Math.max(0, delta), ch = p && p.hs;
     const hs = arr(S.entries).filter(e => e.type === 'hs' && e.date === iso), sum = l => l.reduce((s, e) => s + (+e.duree || 0), 0);
-    const hsAll = sum(hs), hsMin = sum(hs.filter(e => !horsPointage(iso, e.plages, c)));
-    // Heure sup faite hors pointage et arrondie en dessous : les minutes restantes vont dans le temps de travail
-    const rest = iso >= debutPointage() ? hs.filter(e => horsPointage(iso, e.plages, c)).reduce((s, e) => s + Math.max(0, L.plagesMin(e.plages) - (+e.duree || 0)), 0) : 0;
+    const hsI = hs.filter(e => !horsPointage(iso, e.plages, c)), hsAll = sum(hs), hsMin = sum(hsI);
+    // Restes : minutes au-delà de la durée retenue. Choix gardé sur la saisie : « garde », « oubli », ou rien (à choisir, compté en attendant)
+    const restes = iso >= debutPointage() ? hs.filter(e => !hsI.includes(e)).map(e => ({ iso, hors: true, ids: [e.id], min: L.plagesMin(e.plages) - (+e.duree || 0), choix: e.reste || '' })).filter(r => r.min > 0) : [];
+    const rest = restes.reduce((s, r) => s + (r.choix === 'oubli' ? 0 : r.min), 0);
+    if (done && ch === 'cree' && hsI.length && over > hsMin) restes.push({ iso, hors: false, ids: hsI.map(e => e.id), min: over - hsMin, choix: (hsI.find(e => e.reste === 'oubli') || hsI.find(e => e.reste) || {}).reste || '' });
     let eff = delta;
-    if (over > 0) { if (ch === 'ignore') eff = 0; else if (ch === 'cree') eff = over - hsMin; }
+    if (over > 0) { if (ch === 'ignore') eff = 0; else if (ch === 'cree') eff = restes.some(r => !r.hors && r.choix === 'oubli') ? 0 : over - hsMin; }
     if (done) eff += rest;
-    return { iso, c, exp, done, delta, over, ch, hsMin, hsAll, rest, eff, pending: done && over > 0 && !ch };
+    return { iso, c, exp, done, delta, over, ch, hsMin, hsAll, rest, restes, eff, pending: done && over > 0 && !ch };
   }
   function balances() {
     const days = Object.keys(S.pointage || {}).sort().map(dayBal).filter(b => b.done && b.c.ev.length);
-    const rests = [...new Set(arr(S.entries).filter(e => e.type === 'hs' && e.date >= debutPointage()).map(e => e.date))].map(dayBal).filter(b => b.rest && !(b.done && b.c.ev.length)), rmin = rests.reduce((s, b) => s + b.rest, 0);
+    const hsd = [...new Set(arr(S.entries).filter(e => e.type === 'hs' && e.date >= debutPointage()).map(e => e.date))].sort().reverse().map(dayBal);
+    const restes = hsd.flatMap(b => b.restes), aChoisir = restes.filter(r => r.choix !== 'garde' && r.choix !== 'oubli');
+    const rests = hsd.filter(b => b.rest && !(b.done && b.c.ev.length)), rmin = rests.reduce((s, b) => s + b.rest, 0);
     const tot = days.reduce((s, b) => s + b.eff, 0) + rmin;
     const plus = days.reduce((s, b) => s + Math.max(0, b.eff), 0) + rmin, minus = days.reduce((s, b) => s + Math.max(0, -b.eff), 0);
     const pending = days.filter(b => b.pending);
-    return { days, rests, tot, plus, minus, pending, pendMin: pending.reduce((s, b) => s + b.over, 0) };
+    return { days, rests, restes, aChoisir, tot, plus, minus, pending, pendMin: pending.reduce((s, b) => s + b.over, 0) + aChoisir.reduce((s, r) => s + r.min, 0) };
+  }
+  const resteEtat = r => r.choix === 'garde' ? 'Dans ton temps de travail' : r.choix === 'oubli' ? 'Oublié, pas compté' : 'À choisir, compté en attendant';
+  const resteBtns = r => '<div class="btns" style="margin:6px 0 2px">' + [['garde', 'Temps de travail'], ['oubli', 'Oublier']].map(([k, lab]) => '<button type="button" class="btn sm' + (r.choix === k ? ' pri' : '') + '" aria-pressed="' + (r.choix === k) + '" data-act="reste" data-k="' + k + ':' + esc(r.ids.join(',')) + '">' + esc(lab) + '</button>').join('') + '</div>';
+  const resteHTML = r => '<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:12px"><span><b>' + esc(L.JOURS[L.dow(r.iso)] + ' ' + L.dayMonth(r.iso)) + '</b><br><small class="muted">' + esc(resteEtat(r)) + '</small></span><b' + (r.choix === 'oubli' ? ' class="muted"' : ' class="pos"') + '>' + esc(r.choix === 'oubli' ? L.fmtMin(r.min) : sgn(r.min)) + '</b></div>' + resteBtns(r) + '</div>';
+  // Enregistre le choix sur la saisie : rien n'est effacé, on peut revenir dessus. « frais » = saisie tout juste envoyée, pas encore relue
+  async function poseReste(choix, ids, frais) {
+    if (choix !== 'garde' && choix !== 'oubli') return;
+    for (const id of ids) {
+      const e = (frais && frais[id]) || S.entries[id]; if (!e) continue;
+      const o = Object.assign({}, e, { reste: choix }); delete o.id; if (await write('entries', id, o) === false) return;
+    }
+    toast(choix === 'garde' ? 'Ajouté à ton temps de travail' : 'Oublié. Tu peux changer d\'avis dans Mois → Heures'); render();
+  }
+  async function demandeReste(eid, obj, min) {
+    const ch = await askMulti('Il reste ' + L.fmtMin(min) + ' sur ton heure sup du ' + L.dayMonth(obj.date) + '. Tu en fais quoi ?', [{ label: 'Ajouter à mon temps de travail', v: 'garde', pri: true }, { label: 'Oublier', v: 'oubli' }, { label: 'Décider plus tard', v: null }]);
+    if (!ch) return;
+    const c = ptCalc((S.pointage || {})[obj.date], obj.date === L.todayISO()), ids = [eid];
+    if (!horsPointage(obj.date, obj.plages, c)) arr(S.entries).forEach(e => { if (e.type === 'hs' && e.date === obj.date && e.id !== eid && !horsPointage(e.date, e.plages, c)) ids.push(e.id); });
+    await poseReste(ch, ids, { [eid]: obj });
   }
   function overChoiceHTML(b) {
     if (!(b.done && b.over > 0)) return '';
-    const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' + (b.ch === 'cree' && b.eff > 0 ? '<div class="small"><b class="pos">' + esc(sgn(b.eff)) + '</b> ' + esc('dans ton temps de travail (le reste du dépassement)') + '</div>' : b.ch === 'cree' && b.hsMin > b.over ? '<div class="small neg">' + esc('Heures sup saisies : plus que le dépassement du jour. La différence est retirée de ton solde ; vérifie qu\'il n\'y a pas de doublon.') + '</div>' : '') : '';
+    const cur = b.ch ? '<div class="small muted">Choix : <b>' + esc(CHOIX[b.ch]) + '</b>' + (b.ch === 'cree' ? ' (' + esc(L.fmtMin(b.hsMin)) + ' d\'heure sup saisie)' : '') + '</div>' + (b.ch === 'cree' && b.over > b.hsMin ? '<div class="small">' + (r => '<b' + (r && r.choix === 'oubli' ? '' : ' class="pos"') + '>' + esc(r && r.choix === 'oubli' ? L.fmtMin(r.min) : sgn(b.over - b.hsMin)) + '</b> <span>' + esc(r && r.choix === 'oubli' ? 'de reste : oublié, pas compté' : 'dans ton temps de travail (le reste du dépassement)') + '</span>')(b.restes.find(r => !r.hors)) + '</div>' : b.ch === 'cree' && b.hsMin > b.over ? '<div class="small neg">' + esc('Heures sup saisies : plus que le dépassement du jour. La différence est retirée de ton solde ; vérifie qu\'il n\'y a pas de doublon.') + '</div>' : '') : '';
     const btn = (k, lab, pri) => '<button class="btn sm' + (pri ? ' pri' : '') + (b.ch === k ? ' on' : '') + '" data-act="ptChoice" data-k="' + esc(k + ':' + b.iso) + '">' + esc(lab) + '</button>';
     return '<div class="ptsug"><b>' + esc(L.fmtMin(b.c.work)) + ' travaillées</b>, soit ' + esc(L.fmtMin(b.over)) + ' de plus que ta journée de ' + esc(L.fmtMin(b.exp || jourMin())) + '. Que faire de ce temps ?' +
       '<div class="btns">' + btn('cree', 'Heure sup', !b.ch) + btn('compte', 'Temps de travail') + btn('ignore', 'Ignorer') + '</div>' +
@@ -1568,7 +1592,9 @@
       if (!rows || !any) continue;
       html += '<section class="card"><div class="ct">Semaine du ' + esc(L.dayMonth(ws)) + '<span class="ctr"><span>' + esc(L.fmtMin(w) + ' / ' + L.fmtMin(e)) + '</span><b class="' + (ef < 0 ? 'neg' : ef > 0 ? 'pos' : '') + '">' + esc(sgn(ef)) + '</b></span></div>' + rows + '</section>';
     }
-    html += '<p class="muted small">Seuls les jours pointés et terminés comptent. Attendu : ' + esc(L.fmtMin(jourMin())) + ' par jour ouvré, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les jours de congé. Une heure sup créée sort du solde ; si tu l\'arrondis à l\'heure inférieure, le reste y est ajouté.</p>';
+    const rm = B.restes.filter(r => L.monthOf(r.iso) === m);
+    if (rm.length) html += '<section class="card"><div class="ct">Restes d\'heures sup<span class="ctr"><b>' + esc(sgn(rm.reduce((s, r) => s + (r.choix === 'oubli' ? 0 : r.min), 0)) || '0 h') + '</b></span></div><p class="small muted">Les minutes au-delà de la durée retenue. Change d\'avis quand tu veux.</p>' + rm.map(resteHTML).join('') + '</section>';
+    html += '<p class="muted small">Seuls les jours pointés et terminés comptent. Attendu : ' + esc(L.fmtMin(jourMin())) + ' par jour ouvré, la moitié pour une demi-journée de congé, rien le week-end, les jours fériés et les jours de congé. Une heure sup créée sort du solde ; si tu l\'arrondis à l\'heure inférieure, tu choisis de garder ou d\'oublier le reste.</p>';
     return html;
   }
   function openDay(iso) {
@@ -1576,7 +1602,7 @@
     const tl = b.c.ev.length ? '<div class="ptl">' + b.c.ev.map(e => '<span class="pte pt-' + esc(e.k) + '">' + esc(e.t.replace(':', 'h')) + ' ' + esc(PT_LBL[e.k] || e.k) + '</span>').join('') + '</div>' : '<p class="muted">Aucun pointage ce jour-là.</p>';
     const f = openSheet(L.JOURS[L.dow(iso)] + ' ' + L.dayMonth(iso),
       tl + '<div class="grid3 ptt">' + stat('Travaillé', L.fmtMin(b.c.work)) + stat('Attendu', L.fmtMin(b.exp)) + stat('Solde', b.done ? sgn(b.eff) : b.rest ? sgn(b.rest) : '–') + '</div>' +
-      '<div class="grid3 ptt">' + stat('Pauses', L.fmtMin(b.c.pause)) + stat('WC', L.fmtMin(b.c.wc), b.c.nwc ? b.c.nwc + ' fois' : '') + stat('Heures sup', L.fmtMin(b.hsAll)) + '</div>' + (b.rest ? '<div class="small"><b class="pos">' + esc(sgn(b.rest)) + '</b> <span>dans ton temps de travail (reste d\'heure sup)</span></div>' : '') +
+      '<div class="grid3 ptt">' + stat('Pauses', L.fmtMin(b.c.pause)) + stat('WC', L.fmtMin(b.c.wc), b.c.nwc ? b.c.nwc + ' fois' : '') + stat('Heures sup', L.fmtMin(b.hsAll)) + '</div>' + b.restes.filter(r => r.hors).map(r => '<div class="small"><b' + (r.choix === 'oubli' ? '' : ' class="pos"') + '>' + esc(r.choix === 'oubli' ? L.fmtMin(r.min) : sgn(r.min)) + '</b> <span>' + esc(r.choix === 'oubli' ? 'de reste : oublié, pas compté' : 'dans ton temps de travail (reste d\'heure sup)') + '</span></div>').join('') +
       overChoiceHTML(b) + '<div class="btns" style="margin-top:12px"><button type="button" class="btn" id="dEdit">Modifier le pointage</button></div>', async () => true);
     f.querySelector('button[value=save]').hidden = true;
     f.querySelector('#dEdit').onclick = () => { closeSheet(); ptEdit(iso); };
@@ -2029,7 +2055,9 @@
         const au = fv(form, 'autorise');
         if (au === 'non' && e.autorise !== 'non' && !(await ask('Sans accord de ton employeur, cette heure sup risque de ne pas être payée : elle passe pour du temps fait de ton plein gré. La noter quand même ?', 'La noter quand même'))) return false;
         const obj = { type: 'hs', autorise: au, date: fv(form, 'date'), plages: pl, duree: dur, desc: fv(form, 'desc'), source: e.source || 'appli', ...L.paieField(fv(form, 'date'), fv(form, 'paie'), cfg()) };
-        const eid = id || newId('h'), ok = await write('entries', eid, obj); if (ok) { const left = resteHS(eid, obj.date, pl, dur); toast(left > 0 ? 'Heure sup enregistrée · le reste (' + L.fmtMin(left) + ') va dans ton temps de travail' : 'Heure sup enregistrée'); } return ok !== false;
+        const eid = id || newId('h'), av = id ? (dayBal(e.date).restes.find(r => r.ids.includes(id)) || {}).min : 0, neuf = resteHS(eid, obj.date, pl, dur);
+        if (neuf > 0 && e.reste && neuf === av) obj.reste = e.reste; // même reste : on garde le choix déjà fait
+        const ok = await write('entries', eid, obj); if (ok) { toast('Heure sup enregistrée'); if (neuf > 0 && !obj.reste) setTimeout(() => demandeReste(eid, obj, neuf), 60); } return ok !== false;
       }, id ? () => write('entries', id, null) : null);
     let durTouched = !!id;
     f.elements.duree.addEventListener('input', () => durTouched = true);
@@ -2037,7 +2065,7 @@
     // Gain brut : récap du mois avec cette ligne, moins le récap sans elle
     const gain = () => {
       const du = parseDur(fv(f, 'duree')), dt = fv(f, 'date'), pm = fv(f, 'paie') || L.monthOf(dt || L.todayISO()), box = f.querySelector('#hsprev');
-      const left = resteHS(id, dt, readPlages(f), du); f.querySelector('#hsreste').textContent = left > 0 ? 'Le reste (' + L.fmtMin(left) + ') ira dans ton temps de travail.' : '';
+      const left = resteHS(id, dt, readPlages(f), du); f.querySelector('#hsreste').textContent = left > 0 ? 'Il reste ' + L.fmtMin(left) + ' : après l\'enregistrement, tu choisis de les garder ou de les oublier.' : '';
       if (!du || !dt) return box.textContent = '';
       const d0 = data(), rest = d0.entries.filter(x => x.id !== id), one = { id: id || 'zz-apercu', type: 'hs', date: dt, plages: readPlages(f), duree: du, paie: pm };
       const g = L.monthRecap(pm, Object.assign({}, d0, { entries: rest.concat([one]) })).montantHS - L.monthRecap(pm, Object.assign({}, d0, { entries: rest })).montantHS;

@@ -282,12 +282,17 @@ window.CADRAN = ctx => {
     return card('Semaine en cours', '<span class="ctr"><span>' + esc(L.fmtMin(wk) + ' / ' + L.fmtMin(we)) + '</span></span>', '<div class="kweek">' + h + '</div>' + '<div class="btns kend">' + btn('Toutes mes heures', 'kgo', 'temps', 'sm') + btn('Historique', 'ptHist', null, 'sm') + '</div>');
   }
   function sortCard() {
-    const P = ctx.balances().pending; if (!P.length) return '';
+    const B = ctx.balances(), P = B.pending, r = B.aChoisir[0];
+    const reste = !r ? '' : card('Reste d\'heure sup à classer', '<span class="ctr"><span>1 ' + E('sur') + ' ' + B.aChoisir.length + '</span></span>',
+      '<div class="kline"><button type="button" class="lnk" data-act="ptDay" data-k="' + r.iso + '">' + esc(longDay(r.iso)) + '</button><b class="kred">+' + esc(L.fmtMin(r.min)) + '</b></div>' +
+      '<div class="btns">' + [['garde', 'Au solde', 'kble'], ['oubli', 'Oublier', '']].map(([k, l, c]) => '<button type="button" class="btn ' + c + '" data-act="reste" data-k="' + esc(k + ':' + r.ids.join(',')) + '">' + E(l) + '</button>').join('') + '</div>' +
+      '<p class="small muted">' + E('Au solde : rattrape les jours plus courts. Oublier : pas compté, mais gardé en historique.') + '</p>');
+    if (!P.length) return reste;
     const b = P[P.length - 1], ch = (k, l, cls) => '<button type="button" class="btn ' + cls + '" data-act="ptChoice" data-k="' + esc(k + ':' + b.iso) + '">' + E(l) + '</button>';
     return card('Dépassements à classer', '<span class="ctr"><span>1 ' + E('sur') + ' ' + P.length + '</span></span>',
       '<div class="kline"><button type="button" class="lnk" data-act="ptDay" data-k="' + b.iso + '">' + esc(longDay(b.iso)) + '</button><b class="kred">+' + esc(L.fmtMin(b.over)) + '</b></div>' +
       '<div class="btns k3">' + ch('cree', 'Heure sup', 'kcor') + ch('compte', 'Au solde', 'kble') + ch('ignore', 'Ignorer', '') + '</div>' +
-      '<p class="small muted">' + E('Heure sup : payée. Au solde : rattrape les jours plus courts. Ignorer : pas compté.') + '</p>');
+      '<p class="small muted">' + E('Heure sup : payée. Au solde : rattrape les jours plus courts. Ignorer : pas compté.') + '</p>') + reste;
   }
   function todo() {
     const it = ctx.reminders().map(([k, msg, b]) => '<div class="ktodo"><span>' + esc(msg) + '</span><button type="button" class="x" data-act="rmdX" data-k="' + esc(k) + '" aria-label="' + E('Masquer') + '">×</button>' + (b ? '<div class="btns">' + b + '</div>' : '') + '</div>');
