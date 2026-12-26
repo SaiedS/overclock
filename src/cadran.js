@@ -334,7 +334,7 @@ window.CADRAN = ctx => {
     const s = ui.calDay, b = ctx.dayBal(s), has = b.c.ev.length > 0, k = cg[s], who = dayMap[s];
     const facts = [L.ferie(s) ? T('Férié :') + ' ' + T(L.ferie(s)) : '', who ? T('Astreinte') + ' : ' + (who === c.moi ? T('C\'est toi') : who) : ''].filter(Boolean);
     const day = card('', '', '<div class="ct"><span>' + esc(longDay(s)) + '</span>' + lnk(has ? 'Détail' : 'Pointer ce jour', has ? 'ptDay' : 'ptEdit', s) + '</div>' +
-      '<div class="grid3 ptt">' + ctx.stat('Travaillé', L.fmtMin(b.c.work)) + ctx.stat('Attendu', L.fmtMin(b.exp)) + ctx.stat('Solde', has && b.done ? ctx.sgn(b.eff) || '0 h' : '–') + '</div>' + (facts.length ? '<p class="small muted">' + esc(facts.join(' · ')) + '</p>' : '') +
+      '<div class="grid3 ptt">' + ctx.stat('Travaillé', L.fmtMin(b.c.work)) + ctx.stat('Attendu', L.fmtMin(b.exp)) + ctx.stat('Solde', has && b.done ? ctx.sgn(b.eff) || '0 h' : b.rest ? ctx.sgn(b.rest) : '–') + '</div>' + (facts.length ? '<p class="small muted">' + esc(facts.join(' · ')) + '</p>' : '') +
       (by[s] || []).map(ctx.rowHTML).join('') + (k ? ctx.rowHTML(Object.assign({ type: 'conge', date: k.from }, k)) : '') +
       '<div class="btns kend">' + btn('+ Heure sup', 'kadd', 'hs:' + s, 'sm kcor') + btn('+ Intervention', 'kadd', 'ast:' + s, 'sm kamb') + btn('+ Congé', 'kadd', 'cg:' + s, 'sm kver') + '</div>');
     return mnav('calMonth', m) + '<section class="card kcal"><div class="kgrid kdn">' + [1, 2, 3, 4, 5, 6, 0].map(i => '<span>' + esc(L.JOURS[i].charAt(0).toUpperCase()) + '</span>').join('') + '</div><div class="kgrid">' + g + '</div>' +
