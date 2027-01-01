@@ -368,7 +368,7 @@ window.CADRAN = ctx => {
   // ---------- Paie ----------
   function paieHead() {
     const { d, prime } = ctx.derived(), c = d.cfg, m = ui.month, n = ctx.netFor(m, d, prime), e = n.est, pr = prime.prime[m] || 0, au = ctx.autresFor(m), hs = n.rec.montantHS;
-    const steps = [['Salaire de base', e.base, 'b'], ['Heures sup', hs, 'r'], ['Prime d\'astreinte', pr, 'a'], ['Autres primes', au, 'b'], ['Cotisations salariales', -e.cotis, 'm'], ['Remboursement transport', e.transport || 0, 'b'], ['Mutuelle (part salariale)', -(e.mutuelle || 0), 'm'], ['Impôt à la source', -e.pas, 'm']].filter(s => Math.abs(s[1]) > .004);
+    const steps = [['Salaire de base', e.base, 'b'], ['Heures sup', hs, 'r'], ['Majoration dimanche / férié', n.rec.montantDim || 0, 'r'], ['Prime d\'astreinte', pr, 'a'], ['Autres primes', au, 'b'], ['Cotisations salariales', -e.cotis, 'm'], ['Remboursement transport', e.transport || 0, 'b'], ['Mutuelle (part salariale)', -(e.mutuelle || 0), 'm'], ['Impôt à la source', -e.pas, 'm']].filter(s => Math.abs(s[1]) > .004);
     const max = Math.max(1, e.brut + (e.transport || 0)); let run = 0, rows = '';
     for (const [l, v, k] of steps) { const a = Math.min(run, run + v), w = Math.abs(v); run += v; rows += '<div class="kw1"><span>' + E(l) + '</span><b>' + esc((v < 0 ? '−' : '') + L.fmtEur(Math.abs(v))) + '</b><i><u class="' + k + '" style="left:' + (Math.max(0, a) / max * 100).toFixed(2) + '%;width:' + Math.max(.6, w / max * 100).toFixed(2) + '%"></u></i></div>'; }
     rows += '<div class="kw1 tot"><span>' + E('Net estimé') + '</span><b>' + esc(L.fmtEur(e.netPaye)) + '</b><i><u class="n" style="left:0;width:' + (Math.max(0, e.netPaye) / max * 100).toFixed(2) + '%"></u></i></div>';

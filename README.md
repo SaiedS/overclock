@@ -242,6 +242,7 @@ Overclock s'ouvre avec l'affichage **Cadran**. L'ancien, **Classique**, reste di
 - Saisie par plages horaires, durée retenue modifiable, collage des interventions depuis un tableur.
 - Astreintes : statut, priorité, client, contact, collègue, temps effectif ; l'heure entamée est comptée (modifiable).
 - Majorations calculées **par semaine civile** (lundi → dimanche) avec les taux de ta convention ; **compteur du contingent annuel** avec alerte à 80 % et au dépassement.
+- **Dimanches et jours fériés** : majoration en plus de celle des heures sup pour les heures sup et interventions d'astreinte (Syntec, article 6.3 : 100 % jusqu'au 15e jour de l'année, 25 % ensuite). Calculée à partir des plages, coupée à minuit, détaillée dans le mail et modifiable dans les réglages.
 - **Arrêt des comptes** (Paie → Comptes du mois) : si la comptabilité s'arrête le 21, indique ce jour ; les heures sup, astreintes et dépenses datées après passent sur le mois suivant, y compris dans le mail. La prime d'astreinte reste sur son mois, ou suit si tu coches la case. Réversible.
 - Mois de paie modifiable pour chaque ligne. Récap mensuel avec **mail prêt à copier**, export **Excel / CSV / JSON**.
 

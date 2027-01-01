@@ -65,7 +65,7 @@ const L = (() => {
   // les remplacent quand ils sont renseignés (accord d'entreprise, usage…). Sources : Code du travail (L3121-33, L3121-36),
   // CCN Syntec IDCC 1486 (art. 6.2 contingent, congés d'ancienneté), CCN Métallurgie IDCC 3248 (art. 99, congés d'ancienneté).
   const CONVENTIONS = {
-    syntec: { nom: 'Syntec (IDCC 1486)', taux1: 25, taux2: 50, seuil: 8, contingent: { etam: 130, cadre: 220 }, anciennete: [[5, 1], [10, 2], [15, 3], [20, 4]], primeVacances: true },
+    syntec: { nom: 'Syntec (IDCC 1486)', taux1: 25, taux2: 50, seuil: 8, contingent: { etam: 130, cadre: 220 }, anciennete: [[5, 1], [10, 2], [15, 3], [20, 4]], primeVacances: true, dim: 100, dimHab: 25, dimSeuil: 15 },
     legal: { nom: 'Code du travail (sans convention)', taux1: 25, taux2: 50, seuil: 8, contingent: 220, anciennete: [] },
     metallurgie: { nom: 'Métallurgie (IDCC 3248)', taux1: 25, taux2: 50, seuil: 8, contingent: 220, anciennete: [[2, 1], [2, 2, 45], [20, 3, 56]] },
     autre: { nom: 'Autre convention ou accord d\'entreprise', taux1: 25, taux2: 50, seuil: 8, contingent: 220, anciennete: [] }
@@ -74,7 +74,7 @@ const L = (() => {
     const key = CONVENTIONS[cfg.convention] ? cfg.convention : 'syntec', c = CONVENTIONS[key];
     const num = (v, d) => v === '' || v == null || isNaN(+v) ? d : +v;
     const cont = typeof c.contingent === 'object' ? c.contingent[cfg.statut === 'etam' ? 'etam' : 'cadre'] : c.contingent;
-    return { key, nom: c.nom, taux1: Math.max(10, num(cfg.tauxHS1, c.taux1)), taux2: Math.max(10, num(cfg.tauxHS2, c.taux2)), seuil: Math.max(0, num(cfg.seuil25, c.seuil)), contingent: Math.max(0, num(cfg.contingent, cont)), anciennete: c.anciennete, primeVacances: !!c.primeVacances };
+    return { key, nom: c.nom, taux1: Math.max(10, num(cfg.tauxHS1, c.taux1)), taux2: Math.max(10, num(cfg.tauxHS2, c.taux2)), seuil: Math.max(0, num(cfg.seuil25, c.seuil)), contingent: Math.max(0, num(cfg.contingent, cont)), anciennete: c.anciennete, primeVacances: !!c.primeVacances, dim: Math.max(0, num(cfg.dimTaux, c.dim || 0)), dimHab: c.dimHab == null ? 1e3 : c.dimHab, dimSeuil: c.dimSeuil || 366 };
   }
   // Jours de congés d'ancienneté acquis à une date (ancienneté et, si la convention le prévoit, âge)
   function ancienneteDays(cfg, iso) {
@@ -87,14 +87,34 @@ const L = (() => {
   // Heures sup (et interventions comptées en heures sup) sur une année civile, pour le contingent
   function hsYear(entries, year) { return entries.filter(e => !e.exclu && (e.type === 'hs' || e.type === 'astreinte') && String(e.date).slice(0, 4) === String(year)).reduce((s, e) => s + (+e.duree || 0), 0) / 60; }
 
+  // ---------- Dimanches et jours fériés ----------
+  // Minutes retenues tombant un dimanche ou un jour férié, par date. Une plage qui passe minuit est coupée à minuit ;
+  // un férié qui tombe un dimanche ne compte qu'une fois.
+  const estSpecial = s => dow(s) === 0 || !!ferie(s);
+  function joursSpeciaux(e) {
+    const per = {}; let tot = 0, off = 0, prev = -1;
+    for (const p of e.plages || []) {
+      let a = p && p[0] ? toMin(p[0]) : null, b = p && p[1] ? toMin(p[1]) : null; if (a == null || b == null) continue;
+      a += off; if (a < prev) { a += 1440; off += 1440; }
+      b += off; if (b < a) { b += 1440; off += 1440; } prev = b;
+      for (let x = a; x < b;) { const j = Math.floor(x / 1440), y = Math.min(b, (j + 1) * 1440); per[j] = (per[j] || 0) + y - x; tot += y - x; x = y; }
+    }
+    if (!tot) { per[0] = 1; tot = 1; }
+    return Object.keys(per).map(j => ({ date: addDays(e.date, +j), min: (+e.duree || 0) * per[j] / tot })).filter(x => x.min > 0 && estSpecial(x.date)).map(x => Object.assign(x, { nom: ferie(x.date) ? (EN ? 'public holiday' : 'jour férié') : (EN ? 'Sunday' : 'dimanche') }));
+  }
+  const dimRules = cfg => { const R = rules(cfg); return { dim: R.dim, hab: Math.min(R.dim, R.dimHab), seuil: R.dimSeuil, art: R.key === 'syntec' }; };
   function majorations(entries, cfg) {
+    const DR = dimRules(cfg), vus = {};
     const seuil = rules(cfg).seuil;
     const list = entries.filter(e => !e.exclu).slice().sort((a, b) => startKey(a) < startKey(b) ? -1 : startKey(a) > startKey(b) ? 1 : (a.id < b.id ? -1 : 1));
     const cum = {}, res = {};
     for (const e of list) {
       const w = weekStart(e.date), h = (e.duree || 0) / 60, c = cum[w] || 0;
       const h25 = Math.max(0, Math.min(h, seuil - c)), h50 = h - h25;
-      cum[w] = c + h; res[e.id] = { h25, h50, week: w };
+      // Majoration en plus de celle des heures sup : taux « exceptionnel » jusqu'au seuil de jours dans l'année civile, « habituel » ensuite
+      let d1 = 0, d2 = 0; const jours = joursSpeciaux(e);
+      for (const x of jours) { const y = x.date.slice(0, 4), v = vus[y] = vus[y] || {}; if (!v[x.date]) v[x.date] = Object.keys(v).length + 1; if (v[x.date] <= DR.seuil) d1 += x.min / 60; else d2 += x.min / 60; }
+      cum[w] = c + h; res[e.id] = { h25, h50, week: w, d1, d2, jours };
     }
     return { res, weekTotals: cum };
   }
@@ -179,17 +199,18 @@ const L = (() => {
     const maj = majorations(entries, cfg).res;
     const list = entries.filter(e => e.paie === m && !e.exclu).sort((a, b) => startKey(a) < startKey(b) ? -1 : 1);
     const weeks = {};
-    let h25 = 0, h50 = 0, hHS = 0, hAst = 0;
+    let h25 = 0, h50 = 0, hHS = 0, hAst = 0, d1 = 0, d2 = 0;
     for (const e of list) {
-      const r = maj[e.id] || { h25: 0, h50: 0, week: weekStart(e.date) };
-      (weeks[r.week] = weeks[r.week] || { week: r.week, items: [], h25: 0, h50: 0 }).items.push(e);
+      const r = maj[e.id] || { h25: 0, h50: 0, d1: 0, d2: 0, week: weekStart(e.date) };
+      (weeks[r.week] = weeks[r.week] || { week: r.week, items: [], h25: 0, h50: 0, d1: 0, d2: 0 }).items.push(e);
+      weeks[r.week].d1 += r.d1; weeks[r.week].d2 += r.d2; d1 += r.d1; d2 += r.d2;
       weeks[r.week].h25 += r.h25; weeks[r.week].h50 += r.h50; h25 += r.h25; h50 += r.h50;
       if (e.type === 'hs') hHS += e.duree / 60; else hAst += e.duree / 60;
     }
     const t = taux(cfg, m + '-01');
     const R = rules(data.cfg), eur25 = Math.round(t * (1 + R.taux1 / 100) * 10000) / 10000, eur50 = Math.round(t * (1 + R.taux2 / 100) * 10000) / 10000;
-    const montantHS = Math.round((h25 * eur25 + h50 * eur50) * 100) / 100;
-    return { m, list, weeks: Object.values(weeks).sort((a, b) => a.week < b.week ? -1 : 1), h25, h50, hHS, hAst, taux: t, eur25, eur50, montantHS, maj };
+    const montantHS = Math.round((h25 * eur25 + h50 * eur50) * 100) / 100, DR = dimRules(cfg), montantDim = Math.round(t * (d1 * DR.dim + d2 * DR.hab)) / 100;
+    return { m, list, weeks: Object.values(weeks).sort((a, b) => a.week < b.week ? -1 : 1), h25, h50, hHS, hAst, taux: t, eur25, eur50, montantHS, d1, d2, hDim: d1 + d2, montantDim, maj };
   }
 
   // Estimation du net à partir du brut (modèle calé sur les bulletins)
@@ -218,28 +239,34 @@ const L = (() => {
     const P = payPeriod(rec.m, cfg), j = s => EN ? MOIS[+s.slice(5, 7) - 1] + ' ' + (+s.slice(8)) : (+s.slice(8) === 1 ? '1er' : +s.slice(8)) + ' ' + MOIS[+s.slice(5, 7) - 1];
     const per = P.from && P.to ? (EN ? ' (from ' + j(P.from) + ' to ' + j(P.to) + ')' : ' (du ' + j(P.from) + ' au ' + j(P.to) + ')') : P.to ? (EN ? ' (accounts closed on ' + j(P.to) + ')' : ' (comptes arrêtés au ' + j(P.to) + ')') : P.from ? (EN ? ' (from ' + j(P.from) + ')' : ' (à partir du ' + j(P.from) + ')') : '';
     L2.push(T.hi, '', T.intro + monthLabel(rec.m) + per + (EN ? ':' : ' :'), '');
+    // Dimanches et fériés : signalés ligne par ligne, puis dans le total de la semaine et du mois
+    const DR = dimRules(cfg), pct = p => EN ? '+' + p + '%' : 'de ' + p + ' %', spec = x => (EN ? x.nom + ' ' + dayMonth(x.date) : x.nom + ' ' + dayMonth(x.date));
+    const tx = r => [r.d1 && DR.dim ? pct(DR.dim) : '', r.d2 && DR.hab ? pct(DR.hab) : ''].filter(Boolean).join(EN ? ' and ' : ' et ');
+    const dont = (r, fin) => [[r.d1, DR.dim], [r.d2, DR.hab]].filter(x => x[0] > 0 && x[1]).map(x => fin ? (EN ? '- of which ' + fmtH(x[0]) + ' on a Sunday or public holiday: extra ' + pct(x[1]) + ' on top of the overtime rate' : '- dont ' + fmtH(x[0]) + ' un dimanche ou un jour férié : majoration supplémentaire de ' + x[1] + ' %, en plus de celle des heures sup') + (DR.art ? (EN ? ' (Syntec, article 6.3)' : ' (Syntec, article 6.3)') : '') : (EN ? ', of which ' + fmtH(x[0]) + ' with an extra ' + pct(x[1]) : ', dont ' + fmtH(x[0]) + ' majorée' + (x[0] > 1 ? 's ' : ' ') + pct(x[1]) + ' en plus (dimanche ou jour férié)'));
     for (const w of rec.weeks) {
       L2.push(T.week + T.wk(w.week));
-      let ast = 0;
+      let ast = 0; const astDim = [];
       for (const e of w.items) {
-        const pl = (e.plages || []).filter(p => p[0]).map(fmtPlage).join(' / ');
-        if (e.type === 'hs') L2.push('- ' + dayMonth(e.date) + (pl ? ', ' + pl : '') + ' (' + fmtMin(e.duree) + ')' + (EN ? ': ' : ' : ') + (e.desc || ''));
-        else ast += e.duree;
+        const pl = (e.plages || []).filter(p => p[0]).map(fmtPlage).join(' / '), r0 = rec.maj[e.id];
+        if (e.type === 'hs') L2.push('- ' + dayMonth(e.date) + (pl ? ', ' + pl : '') + ' (' + fmtMin(e.duree) + ')' + (EN ? ': ' : ' : ') + (e.desc || '') + (r0 && tx(r0) ? (EN ? ' → ' : ' → ') + r0.jours.map(x => spec(x) + (Math.abs(x.min - e.duree) > .5 ? ' (' + fmtMin(x.min) + ')' : '')).join(', ') + (EN ? ': extra ' : ' : majoration supplémentaire ') + tx(r0) : ''));
+        else { ast += e.duree; if (r0 && tx(r0)) r0.jours.forEach(x => astDim.push([x, tx(r0)])); }
       }
       if (ast) L2.push(T.ast + fmtMin(ast));
+      { const g = {}; astDim.forEach(([x, p]) => { const k = spec(x) + '|' + p; g[k] = (g[k] || 0) + x.min; }); Object.keys(g).forEach(k => { const [n, p] = k.split('|'); L2.push((EN ? '  of which ' : '  dont ') + n + (EN ? ': ' : ' : ') + fmtMin(g[k]) + (EN ? ', extra ' : ', majoration supplémentaire ') + p); }); }
       const tot = w.h25 + w.h50;
       const parts = [];
       if (w.h25) parts.push(T.h(w.h25, rules(cfg).taux1));
       if (w.h50) parts.push(T.h(w.h50, rules(cfg).taux2));
-      L2.push('→ ' + fmtH(tot) + T.over + parts.join(T.and), '');
+      L2.push('→ ' + fmtH(tot) + T.over + parts.join(T.and) + dont(w).join(''), '');
     }
     L2.push(T.tot(MOIS[+rec.m.slice(5) - 1]));
     L2.push(T.th(rec.h25, rules(cfg).taux1));
     if (rec.h50) L2.push(T.th(rec.h50, rules(cfg).taux2));
+    dont(rec, true).forEach(x => L2.push(x));
     L2.push('', T.bye, cfg.signature || '');
     return L2.join('\n');
   }
 
-  return { LANG, LOC, CONVENTIONS, rules, ancienneteDays, hsYear, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, monthRecap, mailText, cloture, payMonth, payOf, paieField, payPeriod };
+  return { LANG, LOC, CONVENTIONS, rules, ancienneteDays, hsYear, netMonth, MOIS_C, pad, iso, D, addDays, dow, todayISO, monthOf, addMonths, MOIS, JOURS, monthLabel, dayMonth, weekStart, feries, ferie, toMin, plageMin, plagesMin, fmtH, fmtMin, fmtPlage, fmtEur, fmtJ, salaireAt, taux, majorations, planningDays, primeByMonth, primeUnits, dayValue, congeDays, periodOf, periodLabel, cpLedger, joursSpeciaux, dimRules, monthRecap, mailText, cloture, payMonth, payOf, paieField, payPeriod };
 })();
 if (typeof module !== 'undefined') module.exports = L;

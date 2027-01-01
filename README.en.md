@@ -242,6 +242,7 @@ Overclock opens with the **Dial** look. The previous one, **Classic**, is still 
 - Entry by time slots, editable counted duration, paste interventions from a spreadsheet.
 - On-call: status, priority, client, contact, colleague, actual time; started hour counted (editable).
 - Premiums computed **per calendar week** (Monday → Sunday) with your agreement's rates; **annual quota counter** with a warning at 80 % and when exceeded.
+- **Sundays and public holidays**: an extra rate on top of overtime, for overtime and call-outs (Syntec, article 6.3: 100% up to the 15th day of the year, then 25%). Worked out from the time ranges, split at midnight, detailed in the email and editable in the settings.
 - **Closing the accounts** (Pay → Month's accounts): if payroll closes on the 21st, set that day; overtime, call-outs and expenses dated later go to the next month, including in the email. The on-call bonus stays in its month, or follows if you tick the box. Reversible.
 - Editable pay month per line. Monthly summary with a **ready-to-copy email**, **Excel / CSV / JSON** export.
 

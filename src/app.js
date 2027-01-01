@@ -99,7 +99,7 @@
   function autresFor(m) { const l = primesOf(m); if (l.length) return l.reduce((s, p) => s + (+p.montant || 0), 0); const b = S.bulletins[m]; return b ? +b.autres || 0 : 0; }
   function netFor(m, d, prime) {
     const rec = L.monthRecap(m, d), b = S.bulletins[m];
-    const est = L.netMonth(d.cfg, m, rec.montantHS, prime.prime[m] || 0, autresFor(m));
+    const est = L.netMonth(d.cfg, m, rec.montantHS, prime.prime[m] || 0, autresFor(m) + rec.montantDim);
     const reel = b && b.netPaye !== undefined && b.netPaye !== '' ? +b.netPaye : null;
     return { rec, est, b, reel };
   }
@@ -144,12 +144,12 @@
     const recent = d.entries.concat(d.conges.map(x => Object.assign({ type: 'conge', date: x.from }, x))).sort((a, b) => (b.date + (b.id || '')) < (a.date + (a.id || '')) ? -1 : 1).slice(0, 6);
     return remindersHTML() + ptCard() + monthNav('month', m) +
       '<section class="card hero"><div class="hl">Heures majorées · paie de ' + esc(L.monthLabel(m)) + '</div>' +
-      '<div class="grid2">' + stat(rl(1), L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat(rl(2), L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + '</div>' +
+      '<div class="grid2">' + stat(rl(1), L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat(rl(2), L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + '</div>' + dimLine(rec) +
       '<div class="hrow"><span>Dont heures sup ' + esc(L.fmtH(rec.hHS)) + ' · astreinte ' + esc(L.fmtH(rec.hAst)) + '</span></div>' +
       (bul ? '<div class="hrow muted">Bulletin : ' + esc(L.fmtH(bul.hs25 || 0)) + ' ' + rl(1) + ' · ' + esc(L.fmtH(bul.hs50 || 0)) + ' ' + rl(2) + '</div>' : '') + '</section>' +
       '<div class="grid2">' +
       stat('Prime d\'astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j de téléphone' + (bul ? ' · payé ' + L.fmtEur(bul.prime || 0) : ' · estimée')) +
-      (() => { const n = L.netMonth(c, m, rec.montantHS, pr, autresFor(m)); const reel = bul && bul.netPaye !== undefined && bul.netPaye !== '' ? +bul.netPaye : null; return reel != null ? stat('Net payé', L.fmtEur(reel), 'bulletin · estimé ' + L.fmtEur(n.netPaye), 'acc') : stat('Net estimé', L.fmtEur(n.netPaye), 'brut ' + L.fmtEur(n.brut) + ' · après impôt', 'acc'); })() +
+      (() => { const n = L.netMonth(c, m, rec.montantHS, pr, autresFor(m) + rec.montantDim); const reel = bul && bul.netPaye !== undefined && bul.netPaye !== '' ? +bul.netPaye : null; return reel != null ? stat('Net payé', L.fmtEur(reel), 'bulletin · estimé ' + L.fmtEur(n.netPaye), 'acc') : stat('Net estimé', L.fmtEur(n.netPaye), 'brut ' + L.fmtEur(n.brut) + ' · après impôt', 'acc'); })() +
       '</div>' +
       (() => { const dr = arr(S.ndf || {}).filter(n => n.statut !== 'remise'), miss = dr.reduce((s, n) => s + noteMissing(n), 0), due = abosDus(); if (!dr.length && !due.length) return ''; return '<section class="card sug"><div class="ct">Notes de frais</div><div class="hrow">' + (dr.length ? dr.length + ' note' + (dr.length > 1 ? 's' : '') + ' à remettre' + (miss ? ', ' + miss + ' facture' + (miss > 1 ? 's' : '') + ' manquante' + (miss > 1 ? 's' : '') : '') + '. ' : '') + due.map(x => esc(x.label) + ' du ' + esc(dFr(x.date)) + ' à ajouter.').join(' ') + '</div><div class="btns" style="margin-top:8px"><button class="btn sm" data-act="goFrais">Ouvrir les frais</button></div></section>'; })() +
       (primesOf(m).length ? '<section class="card"><div class="ct">Primes exceptionnelles</div>' + primesOf(m).map(rowHTML).join('') + '</section>' : '') +
@@ -162,6 +162,8 @@
       '<section class="card"><div class="ct">Dernières saisies</div>' + (recent.length ? recent.map(rowHTML).join('') : '<p class="muted">Rien pour l\'instant.</p>') + '</section>';
   }
 
+  // Majoration des dimanches et jours fériés, en plus de celle des heures sup
+  const dimLine = r => r.montantDim ? '<div class="hrow pos">' + esc('Dimanches et fériés : ' + L.fmtH(r.hDim) + ', majoration en plus ' + L.fmtEur(r.montantDim)) + '</div>' : '';
   function rowHTML(e) {
     if (e.type === 'prime' || (e.montant !== undefined && e.paie && !e.date)) {
       return '<button class="row" data-edit="primes" data-id="' + esc(e.id) + '"><span class="tag t-pr">Prime</span><span class="rm"><b>' + esc(e.label || 'Prime exceptionnelle') + '</b><small>Paie de ' + esc(L.monthLabel(e.paie)) + (e.note ? ' · ' + esc(e.note) : '') + '</small></span><span class="rv">' + esc(L.fmtEur(+e.montant || 0)) + '<small>brut</small></span></button>';
@@ -172,7 +174,8 @@
     }
     const pl = (e.plages || []).filter(p => p[0]).map(L.fmtPlage).join(' / ');
     const desc = e.type === 'astreinte' ? [e.client, e.desc].filter(Boolean).join(' · ') : e.desc;
-    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + esc(e.type) + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + (L.payOf(e, cfg()) !== L.monthOf(e.date) ? '<small class="muted">' + esc('paie de ' + moisT(L.payOf(e, cfg()))) + '</small>' : '') + '</span></button>';
+    const sp = L.dimRules(cfg()).dim ? L.joursSpeciaux(e) : [];
+    return '<button class="row" data-edit="entries" data-id="' + esc(e.id) + '"><span class="tag t-' + esc(e.type) + '">' + esc(typeLabel[e.type]) + '</span><span class="rm"><b>' + esc(L.dayMonth(e.date) + '/' + e.date.slice(2, 4)) + (pl ? ' · ' + esc(pl) : '') + '</b><small>' + esc(desc || '') + '</small></span><span class="rv">' + esc(L.fmtMin(e.duree || 0)) + (e.type === 'astreinte' && e.effMin != null ? '<small>eff. ' + esc(L.fmtMin(e.effMin)) + '</small>' : '') + (sp.length ? '<small class="pos">' + esc(sp.some(x => L.ferie(x.date)) ? 'férié, majoré en +' : 'dimanche, majoré en +') + '</small>' : '') + (e.type === 'hs' && e.autorise === 'non' ? '<small class="neg">non autorisée</small>' : e.type === 'hs' && e.autorise === '' ? '<small class="muted">à valider</small>' : '') + (L.payOf(e, cfg()) !== L.monthOf(e.date) ? '<small class="muted">' + esc('paie de ' + moisT(L.payOf(e, cfg()))) + '</small>' : '') + '</span></button>';
   }
 
   function vList() {
@@ -208,15 +211,15 @@
       if (no || tbc) html += '<section class="card rmd"><div>' + (no ? '⚠ ' + esc(L.fmtMin(no)) + ' d\'heures sup non autorisées par ton employeur : elles risquent de ne pas être payées. ' : '') + (tbc ? esc(L.fmtMin(tbc)) + ' d\'heures sup encore à faire valider.' : '') + '</div></section>'; }
     html += '<section class="card"><div class="grid3">' + stat(rl(1), L.fmtH(rec.h25), L.fmtEur(rec.h25 * rec.eur25)) + stat(rl(2), L.fmtH(rec.h50), L.fmtEur(rec.h50 * rec.eur50)) + stat('Prime astreinte', L.fmtEur(pr), (prime.days[m] || 0) + ' j') + '</div>' +
       '<div class="hrow muted">Taux horaire ' + esc(rec.taux.toLocaleString(L.LOC)) + ' € · HS ' + rate1() + ' % ' + esc(rec.eur25.toLocaleString(L.LOC)) + ' € · HS ' + rate2() + ' % ' + esc(rec.eur50.toLocaleString(L.LOC)) + ' €</div>' +
-      '<div class="hrow"><b>Total variable estimé : ' + esc(L.fmtEur(rec.montantHS + pr)) + '</b></div></section>';
+      dimLine(rec) + '<div class="hrow"><b>Total variable estimé : ' + esc(L.fmtEur(rec.montantHS + rec.montantDim + pr)) + '</b></div></section>';
     // salaire du mois
     {
-      const n = L.netMonth(c, m, rec.montantHS, pr, autresFor(m));
+      const n = L.netMonth(c, m, rec.montantHS, pr, autresFor(m) + rec.montantDim);
       const bv = k => bul && bul[k] !== undefined && bul[k] !== '' ? +bul[k] : null;
       const line = (lab, v, bvv, cls) => '<tr class="' + (cls || '') + '"><td>' + lab + '</td><td>' + esc(L.fmtEur(v)) + '</td><td>' + (bvv == null ? '—' : esc(L.fmtEur(bvv))) + '</td></tr>';
       const bd = bulDoc(m);
       html += '<section class="card"><div class="ct">Salaire du mois</div>' + (bd ? '<div class="btns" style="margin:0 0 8px"><button class="btn sm pri" data-view="' + esc(bd.id) + '">Voir le bulletin (PDF)</button><button class="btn sm" data-act="bulDl" data-k="' + esc(bd.id) + '">Télécharger</button></div>' : '') + '<table class="cmp"><thead><tr><th></th><th>Estimé</th><th>Bulletin</th></tr></thead><tbody>' +
-        line('Salaire de base', n.base, bv('base')) + line('Heures sup', rec.montantHS, null) + line('Prime d\'astreinte', pr, bv('prime')) + (() => { const pl = primesOf(m); if (pl.length) return pl.map((p, i) => line(esc(p.label || 'Prime exceptionnelle'), +p.montant || 0, i === pl.length - 1 && bul ? +bul.autres || 0 : null)).join(''); return bul && +bul.autres ? line(esc(bul.autresLabel || 'Autres primes'), +bul.autres, +bul.autres) : ''; })() +
+        line('Salaire de base', n.base, bv('base')) + line('Heures sup', rec.montantHS, null) + (rec.montantDim ? line('Majoration dimanche / férié', rec.montantDim, null) : '') + line('Prime d\'astreinte', pr, bv('prime')) + (() => { const pl = primesOf(m); if (pl.length) return pl.map((p, i) => line(esc(p.label || 'Prime exceptionnelle'), +p.montant || 0, i === pl.length - 1 && bul ? +bul.autres || 0 : null)).join(''); return bul && +bul.autres ? line(esc(bul.autresLabel || 'Autres primes'), +bul.autres, +bul.autres) : ''; })() +
         line('<b>Brut</b>', n.brut, bv('brut'), 'tot') + line('Cotisations salariales', -n.cotis, null) + line('Remboursement transport', n.transport, null) + (n.mutuelle ? line('Mutuelle (part salariale)', -n.mutuelle, null) : '') +
         line('<b>Net avant impôt</b>', n.netAvant, bv('netAvant'), 'tot') + line('Impôt à la source (' + esc(String(c.pasTaux).replace('.', ',')) + ' %)', -n.pas, bv('pas') == null ? null : -bv('pas')) + (bv('retenues') ? line('Autres retenues', 0, -bv('retenues')) : '') +
         line('<b>Net payé</b>', n.netPaye, bv('netPaye'), 'tot big') + '</tbody></table>' +
@@ -233,7 +236,7 @@
     html += '<section class="card"><div class="ct">Détail par semaine</div>';
     if (!rec.weeks.length) html += '<p class="muted">Aucune heure sur ce mois de paie.</p>';
     for (const w of rec.weeks) {
-      html += '<div class="wk"><div class="wh"><span>Semaine du ' + esc(L.dayMonth(w.week)) + '</span><span>' + esc(L.fmtH(w.h25 + w.h50)) + ' · <i>' + esc(L.fmtH(w.h25)) + ' ' + rl(1) + (w.h50 ? ' + ' + esc(L.fmtH(w.h50)) + ' ' + rl(2) : '') + '</i></span></div>' + w.items.map(rowHTML).join('') + '</div>';
+      html += '<div class="wk"><div class="wh"><span>Semaine du ' + esc(L.dayMonth(w.week)) + '</span><span>' + esc(L.fmtH(w.h25 + w.h50)) + ' · <i>' + esc(L.fmtH(w.h25)) + ' ' + rl(1) + (w.h50 ? ' + ' + esc(L.fmtH(w.h50)) + ' ' + rl(2) : '') + '</i></span></div>' + (w.d1 + w.d2 ? '<p class="small pos" style="margin:2px 0 4px">' + esc('dont ' + L.fmtH(w.d1 + w.d2) + ' un dimanche ou un jour férié, majoré en plus') + '</p>' : '') + w.items.map(rowHTML).join('') + '</div>';
     }
     html += '</section>';
     const cpm = cpM.byMonth[m] || 0, spm = cpM.specialByMonth[m] || 0;
@@ -255,16 +258,16 @@
     let rows = '';
     for (const m of shown) {
       const r = L.monthRecap(m, d), b = S.bulletins[m], pc = prime.prime[m] || 0;
-      const nn = L.netMonth(c, m, r.montantHS, pc, autresFor(m)), nreel = b && b.netPaye !== undefined && b.netPaye !== '' ? +b.netPaye : null;
+      const nn = L.netMonth(c, m, r.montantHS, pc, autresFor(m) + r.montantDim), nreel = b && b.netPaye !== undefined && b.netPaye !== '' ? +b.netPaye : null;
       T.ne += nn.netPaye; T.nr += nreel != null ? nreel : 0;
-      T.h25 += r.h25; T.h50 += r.h50; T.eur += r.montantHS; T.pc += pc; T.pp += b ? +b.prime || 0 : 0; T.b25 += b ? +b.hs25 || 0 : 0; T.b50 += b ? +b.hs50 || 0 : 0; T.cp += cpAll.byMonth[m] || 0;
-      rows += '<tr data-act="gomonth" data-k="' + esc(m) + '"><td>' + esc(L.MOIS_C[+m.slice(5) - 1] + ' ' + m.slice(2, 4)) + '</td><td>' + esc(L.fmtH(r.h25)) + (b ? '<small>' + esc(L.fmtH(+b.hs25 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtH(r.h50)) + (b ? '<small>' + esc(L.fmtH(+b.hs50 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(r.montantHS)) + '</td><td>' + esc(L.fmtEur(pc)) + (b ? '<small>' + esc(L.fmtEur(+b.prime || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(nn.netPaye)) + (nreel != null ? '<small>' + esc(L.fmtEur(nreel)) + '</small>' : '') + '</td><td>' + esc(L.fmtJ(cpAll.byMonth[m] || 0)) + '</td></tr>';
+      T.h25 += r.h25; T.h50 += r.h50; T.eur += r.montantHS + r.montantDim; T.dh = (T.dh || 0) + r.hDim; T.de = (T.de || 0) + r.montantDim; T.pc += pc; T.pp += b ? +b.prime || 0 : 0; T.b25 += b ? +b.hs25 || 0 : 0; T.b50 += b ? +b.hs50 || 0 : 0; T.cp += cpAll.byMonth[m] || 0;
+      rows += '<tr data-act="gomonth" data-k="' + esc(m) + '"><td>' + esc(L.MOIS_C[+m.slice(5) - 1] + ' ' + m.slice(2, 4)) + '</td><td>' + esc(L.fmtH(r.h25)) + (b ? '<small>' + esc(L.fmtH(+b.hs25 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtH(r.h50)) + (b ? '<small>' + esc(L.fmtH(+b.hs50 || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(r.montantHS + r.montantDim)) + (r.montantDim ? '<small>' + esc('dim. ' + L.fmtEur(r.montantDim)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(pc)) + (b ? '<small>' + esc(L.fmtEur(+b.prime || 0)) + '</small>' : '') + '</td><td>' + esc(L.fmtEur(nn.netPaye)) + (nreel != null ? '<small>' + esc(L.fmtEur(nreel)) + '</small>' : '') + '</td><td>' + esc(L.fmtJ(cpAll.byMonth[m] || 0)) + '</td></tr>';
     }
     const opts = '<option value="all">Depuis l\'embauche</option>' + pers.map(p => '<option value="' + esc(p) + '"' + (String(p) === String(sel) ? ' selected' : '') + '>' + esc(L.periodLabel(p)) + '</option>').join('');
     let html = '<label class="sel">Période <select data-act="globalPer">' + opts + '</select></label>';
     { const Rc = L.rules(cfg()), yy = L.todayISO().slice(0, 4), uu = L.hsYear(arr(S.entries), yy); if (uu > Rc.contingent * 0.8) html += '<section class="card rmd"><div>' + esc((uu > Rc.contingent ? '⚠ Contingent annuel dépassé : ' : 'Contingent annuel bientôt atteint : ') + L.fmtH(uu) + ' / ' + Rc.contingent + ' h en ' + yy + '.') + (uu > Rc.contingent ? ' ' + esc('Au-delà, chaque heure sup ouvre droit à une contrepartie obligatoire en repos.') : '') + '</div></section>'; }
     html += '<div class="grid2">' + stat('Heures majorées (saisies)', L.fmtH(T.h25 + T.h50), L.fmtH(T.h25) + ' ' + rl(1) + ' · ' + L.fmtH(T.h50) + ' ' + rl(2)) + stat('Heures payées (bulletins)', L.fmtH(T.b25 + T.b50), L.fmtH(T.b25) + ' ' + rl(1) + ' · ' + L.fmtH(T.b50) + ' ' + rl(2)) +
-      stat('Prime astreinte payée', L.fmtEur(T.pp), 'calculée ' + L.fmtEur(T.pc)) + stat('Net payé (bulletins)', L.fmtEur(T.nr), 'estimé ' + L.fmtEur(T.ne)) + stat('Congés payés pris', L.fmtJ(T.cp), 'solde actuel ' + L.fmtJ(cpAll.total)) + '</div>';
+      stat('Prime astreinte payée', L.fmtEur(T.pp), 'calculée ' + L.fmtEur(T.pc)) + stat('Net payé (bulletins)', L.fmtEur(T.nr), 'estimé ' + L.fmtEur(T.ne)) + (T.dh ? stat('Dimanches et fériés', L.fmtH(T.dh), 'majoration en plus ' + L.fmtEur(T.de)) : '') + stat('Congés payés pris', L.fmtJ(T.cp), 'solde actuel ' + L.fmtJ(cpAll.total)) + '</div>';
     html += '<div class="muted small">Chaque ligne : chiffre calculé depuis tes saisies, avec en petit le chiffre du bulletin. Les mois sans détail saisi n\'ont que le bulletin. Touche un mois pour le détail.</div>';
     html += '<div class="tw"><table class="gt"><thead><tr><th>Mois</th><th>' + rate1() + ' %</th><th>' + rate2() + ' %</th><th>€ HS</th><th>Prime</th><th>Net</th><th>CP</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>Total</td><td>' + esc(L.fmtH(T.h25)) + '<small>' + esc(L.fmtH(T.b25)) + '</small></td><td>' + esc(L.fmtH(T.h50)) + '<small>' + esc(L.fmtH(T.b50)) + '</small></td><td>' + esc(L.fmtEur(T.eur)) + '</td><td>' + esc(L.fmtEur(T.pc)) + '<small>' + esc(L.fmtEur(T.pp)) + '</small></td><td>' + esc(L.fmtEur(T.ne)) + '<small>' + esc(L.fmtEur(T.nr)) + '</small></td><td>' + esc(L.fmtJ(T.cp)) + '</td></tr></tfoot></table></div>';
     // congés par période
@@ -320,9 +323,9 @@
     const h25 = b ? +b.hs25 || 0 : r.h25, h50 = b ? +b.hs50 || 0 : r.h50;
     const hsEur = Math.round((h25 * r.eur25 + h50 * r.eur50) * 100) / 100;
     const pr = b ? +b.prime || 0 : pc;
-    const n = L.netMonth(d.cfg, m, hsEur, pr, autresFor(m));
+    const n = L.netMonth(d.cfg, m, hsEur, pr, autresFor(m) + (b ? 0 : r.montantDim));
     const net = b && b.netPaye !== undefined && b.netPaye !== '' ? +b.netPaye : n.netPaye;
-    return { m, h25, h50, hsEur, prime: pr, net, netEst: !(b && b.netPaye !== undefined && b.netPaye !== ''), fromBul: !!b, rec: r };
+    return { m, h25, h50, hsEur: Math.round((hsEur + (b ? 0 : r.montantDim)) * 100) / 100, prime: pr, net, netEst: !(b && b.netPaye !== undefined && b.netPaye !== ''), fromBul: !!b, rec: r };
   }
   function periodMonths(d) {
     const c = d.cfg, end = L.monthOf(L.todayISO()); let start = /^\d{4}-\d{2}-\d{2}$/.test(c.entree || '') ? L.monthOf(c.entree) : end;
@@ -439,20 +442,20 @@
   function monthData(m) {
     const { d, prime, dayMap } = derived(); const c = d.cfg;
     const rec = L.monthRecap(m, d), b = S.bulletins[m], pr = prime.prime[m] || 0;
-    const net = L.netMonth(c, m, rec.montantHS, pr, autresFor(m));
-    const lignes = rec.list.map(e => { const r = rec.maj[e.id] || {}; return { date: e.date, type: e.type === 'hs' ? 'Heure sup' : 'Astreinte', semaine: r.week, plages: (e.plages || []).filter(p => p[0]).map(p => p[0] + '-' + (p[1] || '?')).join(' / '), duree_h: e.duree / 60, effectif_min: e.type === 'astreinte' ? (e.effMin ?? null) : null, h25: r.h25 || 0, h50: r.h50 || 0, client: e.client || '', collegue: e.collegue || '', statut: e.statut || '', priorite: e.prio || '', description: e.desc || '' }; });
+    const net = L.netMonth(c, m, rec.montantHS, pr, autresFor(m) + rec.montantDim);
+    const lignes = rec.list.map(e => { const r = rec.maj[e.id] || {}; return { date: e.date, type: e.type === 'hs' ? 'Heure sup' : 'Astreinte', semaine: r.week, plages: (e.plages || []).filter(p => p[0]).map(p => p[0] + '-' + (p[1] || '?')).join(' / '), duree_h: e.duree / 60, effectif_min: e.type === 'astreinte' ? (e.effMin ?? null) : null, h25: r.h25 || 0, h50: r.h50 || 0, h_dimanche_ferie: Math.round(((r.d1 || 0) + (r.d2 || 0)) * 100) / 100, client: e.client || '', collegue: e.collegue || '', statut: e.statut || '', priorite: e.prio || '', description: e.desc || '' }; });
     const first = m + '-01', last = L.addDays(L.addMonths(m, 1) + '-01', -1);
     const conges = []; for (const cg of d.conges) for (const x of L.congeDays(cg, c)) if (x.date >= first && x.date <= last) conges.push({ date: x.date, type: kindLabel[cg.kind] || cg.kind, demi: cg.demi === 'matin' ? 'Matin' : cg.demi === 'aprem' ? 'Après-midi' : '', jours: cg.kind === 'cp' ? x.val : x.raw, note: cg.note || '' });
     const astreinte = []; for (let x = L.addMonths(m, -1) + '-01'; x <= last; x = L.addDays(x, 1)) if (dayMap[x] === c.moi && L.payMonth(x, c, true) === m) astreinte.push({ date: x, jour: L.JOURS[L.dow(x)], ferie: L.ferie(x) || '', coefficient: L.primeUnits(x, c), prime: L.primeUnits(x, c) * c.primeJour });
     const primes = primesOf(m).map(p => ({ libelle: p.label, montant: +p.montant || 0 }));
-    return { mois: m, libelle: L.monthLabel(m), taux_horaire: rec.taux, taux_hs25: rec.eur25, taux_hs50: rec.eur50, heures_25: rec.h25, heures_50: rec.h50, montant_hs: rec.montantHS, prime_astreinte: pr, primes_exceptionnelles: primes, estimation: net, bulletin: b || null, lignes, conges, astreinte, mail: L.mailText(rec, c) };
+    return { mois: m, libelle: L.monthLabel(m), taux_horaire: rec.taux, taux_hs25: rec.eur25, taux_hs50: rec.eur50, heures_25: rec.h25, heures_50: rec.h50, montant_hs: rec.montantHS, heures_dimanche_ferie: Math.round(rec.hDim * 100) / 100, montant_dimanche_ferie: rec.montantDim, prime_astreinte: pr, primes_exceptionnelles: primes, estimation: net, bulletin: b || null, lignes, conges, astreinte, mail: L.mailText(rec, c) };
   }
   async function exportMonth(fmt) {
     const m = ui.month, md = monthData(m), base = 'overclock-' + m;
     if (fmt === 'json') return offerFile(base + '.json', JSON.stringify(md, null, 2), 'application/json');
     if (fmt === 'csv') {
       const q = csvCell, nf = v => L.LANG === 'en' ? String(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100).replace('.', ',');
-      const L2 = ['Récap ' + md.libelle, 'Heures ' + rl(1) + ';' + nf(md.heures_25), 'Heures ' + rl(2) + ';' + nf(md.heures_50), 'Montant HS (€);' + nf(md.montant_hs), 'Prime astreinte (€);' + nf(md.prime_astreinte), 'Brut estimé (€);' + nf(md.estimation.brut), 'Net estimé (€);' + nf(md.estimation.netPaye), ''];
+      const L2 = ['Récap ' + md.libelle, 'Heures ' + rl(1) + ';' + nf(md.heures_25), 'Heures ' + rl(2) + ';' + nf(md.heures_50), 'Montant HS (€);' + nf(md.montant_hs), 'Heures dimanche ou férié;' + nf(md.heures_dimanche_ferie), 'Majoration dimanche ou férié (€);' + nf(md.montant_dimanche_ferie), 'Prime astreinte (€);' + nf(md.prime_astreinte), 'Brut estimé (€);' + nf(md.estimation.brut), 'Net estimé (€);' + nf(md.estimation.netPaye), ''];
       L2.push(['Date', 'Type', 'Plages', 'Durée (h)', 'dont ' + rate1() + ' %', 'dont ' + rate2() + ' %', 'Client', 'Collègue', 'Statut', 'Priorité', 'Description'].join(';'));
       for (const r of md.lignes) L2.push([r.date, r.type, r.plages, nf(r.duree_h), nf(r.h25), nf(r.h50), r.client, r.collegue, r.statut, r.priorite, r.description].map((v, i) => i >= 3 && i <= 5 ? v : q(v)).join(';'));
       L2.push('', ['Date', 'Congé', 'Demi-journée', 'Jours', 'Note'].join(';'));
@@ -474,7 +477,7 @@
     const kv = (k, v, f, bv) => { const row = r1.addRow([k, v, bv ?? null]); if (f) { row.getCell(2).numFmt = f; row.getCell(3).numFmt = f; } row.eachCell(cl => cl.border = { bottom: { style: 'hair', color: { argb: LINE } } }); return row; };
     head(r1, r1.addRow(['', 'Calculé', 'Bulletin']));
     kv('Heures ' + rl(1), md.heures_25, HRS, b0(md.bulletin, 'hs25')); kv('Heures ' + rl(2), md.heures_50, HRS, b0(md.bulletin, 'hs50'));
-    kv('Taux horaire', md.taux_horaire, '#,##0.0000 "€"'); kv('Montant heures sup', md.montant_hs, EUR);
+    kv('Taux horaire', md.taux_horaire, '#,##0.0000 "€"'); kv('Montant heures sup', md.montant_hs, EUR); kv('Heures dimanche ou jour férié', md.heures_dimanche_ferie, HRS); kv('Majoration dimanche ou jour férié', md.montant_dimanche_ferie, EUR);
     kv('Prime d\'astreinte', md.prime_astreinte, EUR, b0(md.bulletin, 'prime'));
     for (const p of md.primes_exceptionnelles) kv(p.libelle, p.montant, EUR);
     kv('Salaire de base', md.estimation.base, EUR, b0(md.bulletin, 'base'));
@@ -1612,7 +1615,7 @@
   // ===================== Convention collective =====================
   function convCard() {
     const c = cfg(), R = L.rules(c), C = L.CONVENTIONS, y = L.todayISO().slice(0, 4), used = L.hsYear(arr(S.entries), y);
-    const def = L.rules(Object.assign({}, c, { tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '' }));
+    const def = L.rules(Object.assign({}, c, { tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '', dimTaux: '' }));
     const num = (k, lab, d, step, help) => '<label class="fld"><span>' + esc(lab) + '</span><input type="number" min="0" step="' + (step || '1') + '" data-cfgopt="' + esc(k) + '" placeholder="' + esc(d) + '" value="' + esc(c[k] === '' || c[k] == null || +c[k] === +d ? '' : c[k]) + '">' + (help ? '<small>' + esc(help) + '</small>' : '') + '</label>';
     const anc = R.anciennete.length ? R.anciennete.map(([a, j, ag]) => j + ' j après ' + a + ' ans' + (ag ? ' (si ' + ag + ' ans ou plus)' : '')).join(' · ') : 'aucun';
     const nowAnc = L.ancienneteDays(c, L.todayISO());
@@ -1621,15 +1624,16 @@
       (R.key === 'syntec' ? '<label class="fld"><span>Statut</span><select data-cfg="statut"><option value="etam"' + (c.statut === 'etam' ? ' selected' : '') + '>ETAM (contingent 130 h)</option><option value="cadre"' + (c.statut !== 'etam' ? ' selected' : '') + '>Ingénieur ou cadre (contingent 220 h)</option></select></label>' : '') +
       (R.anciennete.some(r => r[2]) ? '<label class="fld"><span>Date de naissance</span><input type="date" data-cfg="naissance" value="' + esc(c.naissance || '') + '"><small>Facultatif : certains congés d\'ancienneté dépendent de l\'âge.</small></label>' : '') +
       '<div class="rules"><div><b>Heures sup</b> <span>' + esc(R.taux1 + ' % pour les ' + R.seuil + ' premières heures au-delà de 35 h par semaine, ' + R.taux2 + ' % ensuite') + '</span></div>' +
+      (R.dim ? '<div><b>Dimanche et jour férié</b> <span>' + esc('+ ' + R.dim + ' % en plus' + (R.key === 'syntec' ? ', puis + ' + Math.min(R.dim, R.dimHab) + ' % à partir du ' + (R.dimSeuil + 1) + 'e jour dans l\'année (article 6.3)' : '')) + '</span></div>' : '') +
       '<div><b>Contingent annuel</b> <span>' + esc(R.contingent + ' h') + '</span> · <span class="' + (used > R.contingent ? 'neg' : '') + '">' + esc(L.fmtH(used) + ' utilisées en ' + y) + '</span></div>' +
       '<div><b>Congés d\'ancienneté</b> <span>' + esc(anc) + '</span>' + (nowAnc ? ' · <b>' + esc(nowAnc + ' j pour toi') + '</b>' : '') + '</div>' +
       (R.primeVacances ? '<div><b>Prime de vacances</b> <span>obligatoire, au moins 10 % de la masse des indemnités de congés payés</span></div>' : '') + '</div>' +
       '<details class="adv"><summary>Accord d\'entreprise : modifier les règles</summary><p class="small muted">Un accord d\'entreprise peut fixer d\'autres taux (jamais moins de 10 %) ou un autre contingent. Laisse vide pour garder la règle de la convention.</p>' +
-      '<div class="g2">' + num('tauxHS1', 'Majoration 1 (%)', def.taux1) + num('seuil25', 'Heures au 1er taux / semaine', def.seuil, '0.5') + '</div><div class="g2">' + num('tauxHS2', 'Majoration 2 (%)', def.taux2) + num('contingent', 'Contingent annuel (h)', def.contingent) + '</div></details>' +
+      '<div class="g2">' + num('tauxHS1', 'Majoration 1 (%)', def.taux1) + num('seuil25', 'Heures au 1er taux / semaine', def.seuil, '0.5') + '</div><div class="g2">' + num('tauxHS2', 'Majoration 2 (%)', def.taux2) + num('contingent', 'Contingent annuel (h)', def.contingent) + '</div>' + num('dimTaux', 'Dimanche et férié : majoration en plus (%)', def.dim, '1', 'Ajoutée à celle des heures sup. 0 pour ne pas la compter.') + '</details>' +
       '<p class="small muted">Règles simplifiées, à vérifier avec ta convention, ton accord d\'entreprise et ton bulletin. Sources : Code du travail, Légifrance, code.travail.gouv.fr.</p></section>';
   }
   function convChange(t) {
-    if (t.dataset.conv) { saveCfg({ convention: t.value, tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '' }); return true; }
+    if (t.dataset.conv) { saveCfg({ convention: t.value, tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '', dimTaux: '' }); return true; }
     if (t.dataset.cfgopt) {
       const k = t.dataset.cfgopt, v = t.value.trim();
       if (v === '') { saveCfg({ [k]: '' }); return true; }
@@ -1870,7 +1874,7 @@
       '<div class="btns"><button type="button" class="btn pri" id="wPaste">Coller mes interventions</button></div><p class="small muted">Ensuite, pense à télécharger tes rappels dans Réglages → Pointage et rappels.</p>';
     const f = openSheet(titles[step], body, async form => {
       const g = k => fv(form, k);
-      if (step === 0) saveCfg({ prenom: g('prenom'), nom: g('nom'), entreprise: g('entreprise'), entree: g('entree') || c.entree, convention: g('convention'), statut: g('statut'), tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '', jourH: +g('jourH') || 7, heuresMois: +g('heuresMois') || 151.67, signature: g('prenom') || c.signature });
+      if (step === 0) saveCfg({ prenom: g('prenom'), nom: g('nom'), entreprise: g('entreprise'), entree: g('entree') || c.entree, convention: g('convention'), statut: g('statut'), tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '', dimTaux: '', jourH: +g('jourH') || 7, heuresMois: +g('heuresMois') || 151.67, signature: g('prenom') || c.signature });
       if (step === 1) { const s = (c.salaires || []).slice(); const nv = { from: g('from') || c.entree, brut: +g('brut') || 0 }; if (s.length <= 1) s.splice(0, 1, nv); else if (s[s.length - 1].from === nv.from) s[s.length - 1] = nv; else s.push(nv); saveCfg({ salaires: s, transport: +g('transport') || 0, mutuelle: +g('mutuelle') || 0, tauxCotis: +g('tauxCotis') || 22, pasTaux: +g('pasTaux') || 0 }); }
       if (step === 2) {
         const next = mo => { const t0 = L.monthOf(L.todayISO()), y = +t0.slice(0, 4), m = y + '-' + L.pad(+mo); return m >= t0 ? m : (y + 1) + '-' + L.pad(+mo); };
@@ -2068,8 +2072,8 @@
       const left = resteHS(id, dt, readPlages(f), du); f.querySelector('#hsreste').textContent = left > 0 ? 'Il reste ' + L.fmtMin(left) + ' : après l\'enregistrement, tu choisis de les garder ou de les oublier.' : '';
       if (!du || !dt) return box.textContent = '';
       const d0 = data(), rest = d0.entries.filter(x => x.id !== id), one = { id: id || 'zz-apercu', type: 'hs', date: dt, plages: readPlages(f), duree: du, paie: pm };
-      const g = L.monthRecap(pm, Object.assign({}, d0, { entries: rest.concat([one]) })).montantHS - L.monthRecap(pm, Object.assign({}, d0, { entries: rest })).montantHS;
-      box.textContent = t('Gain estimé :') + ' ' + L.fmtEur(g) + ' ' + t('brut');
+      const tot = es => { const r = L.monthRecap(pm, Object.assign({}, d0, { entries: es })); return r.montantHS + r.montantDim; }, g = tot(rest.concat([one])) - tot(rest);
+      box.textContent = t('Gain estimé :') + ' ' + L.fmtEur(g) + ' ' + t('brut') + (L.dimRules(cfg()).dim && L.joursSpeciaux(one).length ? ' · ' + t('dimanche ou férié : majoré en plus') : '');
     };
     f.addEventListener('input', gain); f.addEventListener('change', gain);
     wirePlages(f, upd); paieAuto(f); upd();
@@ -2301,7 +2305,7 @@
       if (!lines || !lines.length) { toast('Bulletin illisible (PDF scanné ?) : on passe à la saisie', true); closeSheet(); return openWizard(0); }
       const o = parseSetup(lines), c = cfg(), patch = {};
       for (const k of ['prenom', 'nom', 'entreprise', 'entree', 'statut', 'convention', 'heuresMois', 'jourH', 'mutuelle', 'transport', 'tauxCotis', 'pasTaux']) if (o[k] !== undefined && o[k] !== '' && o[k] != null) patch[k] = o[k];
-      if (patch.convention) Object.assign(patch, { tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '' });
+      if (patch.convention) Object.assign(patch, { tauxHS1: '', tauxHS2: '', seuil25: '', contingent: '', dimTaux: '' });
       if (patch.prenom) patch.signature = patch.prenom;
       if (o.brutAnnuel) patch.salaires = [{ from: o.entree || L.todayISO(), brut: o.brutAnnuel }];
       saveCfg(patch);
@@ -2406,8 +2410,8 @@
   }
   function exportCSV() {
     const { d, maj } = derived(); const q = csvCell;
-    const lines = [['type', 'date', 'plages', 'duree_retenue_h', 'h25', 'h50', 'mois_paie', 'client', 'collegue', 'statut', 'priorite', 'description'].join(';')];
-    for (const e of d.entries.sort((a, b) => a.date < b.date ? -1 : 1)) { const r = maj.res[e.id] || {}; lines.push([e.type, e.date, (e.plages || []).map(p => p.join('-')).join(' / '), (e.duree / 60).toString().replace('.', ','), String(r.h25 || 0).replace('.', ','), String(r.h50 || 0).replace('.', ','), e.paie, e.client, e.collegue, e.statut, e.prio, e.desc].map(q).join(';')); }
+    const lines = [['type', 'date', 'plages', 'duree_retenue_h', 'h25', 'h50', 'h_dimanche_ferie', 'mois_paie', 'client', 'collegue', 'statut', 'priorite', 'description'].join(';')];
+    for (const e of d.entries.sort((a, b) => a.date < b.date ? -1 : 1)) { const r = maj.res[e.id] || {}; lines.push([e.type, e.date, (e.plages || []).map(p => p.join('-')).join(' / '), (e.duree / 60).toString().replace('.', ','), String(r.h25 || 0).replace('.', ','), String(r.h50 || 0).replace('.', ','), String(Math.round(((r.d1 || 0) + (r.d2 || 0)) * 100) / 100).replace('.', ','), e.paie, e.client, e.collegue, e.statut, e.prio, e.desc].map(q).join(';')); }
     lines.push('');
     lines.push(['conge', 'du', 'au', 'demi', 'jours_decomptes', 'note'].join(';'));
     for (const c of d.conges.sort((a, b) => a.from < b.from ? -1 : 1)) { const days = L.congeDays(c, d.cfg); lines.push([kindLabel[c.kind], c.from, c.to, c.demi, String(c.kind === 'cp' ? days.reduce((s, x) => s + x.val, 0) : days.reduce((s, x) => s + x.raw, 0)).replace('.', ','), c.note].map(q).join(';')); }
